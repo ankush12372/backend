@@ -10,6 +10,7 @@ export const HTTP_STATUS = {
   INTERNAL_SERVER: 500,
 } as const;
 
+
 export const sendResponse = (
   res: Response,
   status: number,

@@ -655,3 +655,196 @@ export const refreshToken = async (req: Request, res: Response) => {
     );
   }
 };
+
+// Forgot Password - Send OTP to email
+export const forgotPassword = async (req: Request, res: Response) => {
+  try {
+    const { email } = req.body;
+
+    // Check if email is provided
+    if (!email) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Email is required'
+      );
+    }
+
+    // Check if user exists
+    const user = await prisma.user.findUnique({
+      where: { email }
+    });
+
+    if (!user) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'No account found with this email'
+      );
+    }
+
+    // Generate OTP and save it
+    const otpData = await otpService.createOtp(email);
+
+    // Send password reset email
+    const isEmailSent = await mailgunService.sendPasswordResetEmail(email, otpData.otp);
+
+    if (!isEmailSent) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Failed to send password reset email'
+      );
+    }
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Password reset OTP sent successfully',
+      { message: 'Please check your email for the password reset code' }
+    );
+  } catch (error) {
+    console.error('Error in forgot password:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to process forgot password request',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Verify Reset OTP (optional intermediate step)
+export const verifyResetOtp = async (req: Request, res: Response) => {
+  try {
+    const { email, otp } = req.body;
+
+    // Check if both email and OTP are provided
+    if (!email || !otp) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Email and OTP are required'
+      );
+    }
+
+    // Check if user exists
+    const user = await prisma.user.findUnique({
+      where: { email }
+    });
+
+    if (!user) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'User not found'
+      );
+    }
+
+    // Verify the OTP
+    const isValidOtp = await otpService.verifyOtp(email, otp);
+
+    if (!isValidOtp) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Invalid or expired OTP'
+      );
+    }
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'OTP verified successfully',
+      { verified: true, message: 'You can now reset your password' }
+    );
+  } catch (error) {
+    console.error('Error verifying reset OTP:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to verify OTP',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Reset Password with OTP verification
+export const resetPassword = async (req: Request, res: Response) => {
+  try {
+    const { email, otp, newPassword } = req.body;
+
+    // Validate inputs
+    if (!email || !otp || !newPassword) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Email, OTP, and new password are required'
+      );
+    }
+
+    // Validate password strength
+    if (newPassword.length < 6) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Password must be at least 6 characters long'
+      );
+    }
+
+    // Check if user exists
+    const user = await prisma.user.findUnique({
+      where: { email }
+    });
+
+    if (!user) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'User not found'
+      );
+    }
+
+    // Verify the OTP
+    const isValidOtp = await otpService.verifyOtp(email, otp);
+
+    if (!isValidOtp) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Invalid or expired OTP'
+      );
+    }
+
+    // Hash the new password
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
+
+    // Update user's password
+    await prisma.user.update({
+      where: { email },
+      data: { password: hashedPassword }
+    });
+
+    // Delete the OTP after successful password reset
+    await otpService.deleteOtp(email);
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Password reset successfully',
+      { message: 'You can now login with your new password' }
+    );
+  } catch (error) {
+    console.error('Error resetting password:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to reset password',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
