@@ -28,6 +28,7 @@ model User {
   bioText         String?  @map("bio_text") @db.Text
   interests       Json?    @db.Json
   skills          Json?    @db.Json
+  phone_number    String?    @db.VarChar(20)
   bioCompleted    Boolean  @default(false) @map("bio_completed")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")

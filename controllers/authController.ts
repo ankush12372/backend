@@ -6,6 +6,8 @@ import jwt from 'jsonwebtoken';
 import { IUser, JwtTokenPayload } from '../interfaces/user.interface';
 import otpService from '../services/otpService';
 import * as mailgunService from '../services/mailGunServices';
+import googleAuthService from '../services/googleAuthService';
+import { detectPlatform, isPlatformSupported } from '../utils/platformDetection';
 
 // Send OTP to email for verification before signup
 
@@ -339,15 +341,66 @@ export const resendOtp = async (req: Request, res: Response) => {
 // Social login methods
 export const googleLogin = async (req: Request, res: Response) => {
   try {
-    const { googleId, email, fullName, avatarUrl } = req.body;
+    const { idToken, accessToken, platform } = req.body;
 
-    if (!googleId || !email) {
+    // Validate required fields
+    if (!idToken && !accessToken) {
       return sendResponse(
         res,
         HTTP_STATUS.BAD_REQUEST,
-        'Google ID and email are required'
+        'Google ID token or access token is required'
       );
     }
+
+    // Detect platform
+    const platformInfo = detectPlatform(req);
+    
+    if (!isPlatformSupported(platformInfo.platform)) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Unsupported platform. Please specify platform as web, android, or ios'
+      );
+    }
+
+    // Validate environment variables
+    if (!googleAuthService.validateEnvironment()) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.INTERNAL_SERVER,
+        'Google OAuth configuration is incomplete'
+      );
+    }
+
+    let googleUserInfo;
+
+    try {
+      // Verify Google token
+      if (idToken) {
+        googleUserInfo = await googleAuthService.verifyGoogleToken(idToken, req);
+      } else if (accessToken) {
+        googleUserInfo = await googleAuthService.verifyAccessToken(accessToken);
+      }
+    } catch (error) {
+      console.error('Google token verification failed:', error);
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'Invalid Google token',
+        null,
+        error instanceof Error ? error.message : 'Token verification failed'
+      );
+    }
+
+    if (!googleUserInfo) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Failed to retrieve user information from Google'
+      );
+    }
+
+    const { id: googleId, email, name: fullName, picture: avatarUrl, verified_email } = googleUserInfo;
 
     // Check if user already exists with this email
     let user = await prisma.user.findUnique({
@@ -355,12 +408,24 @@ export const googleLogin = async (req: Request, res: Response) => {
     });
 
     if (user) {
-      // If user exists but doesn't have googleId, update it
+      // If user exists but doesn't have googleId, update it (account linking)
       if (!user.googleId) {
         user = await prisma.user.update({
           where: { id: user.id },
-          data: { googleId, loginMethod: 'google' }
+          data: { 
+            googleId, 
+            loginMethod: 'google',
+            // Update avatar if not set
+            ...(user.avatarUrl ? {} : { avatarUrl })
+          }
         });
+      } else if (user.googleId !== googleId) {
+        // Handle case where Google ID doesn't match (potential security issue)
+        return sendResponse(
+          res,
+          409, // CONFLICT status code
+          'Account conflict: This email is associated with a different Google account'
+        );
       }
     } else {
       // Create new user
@@ -377,21 +442,27 @@ export const googleLogin = async (req: Request, res: Response) => {
       });
     }
 
-    // Generate token
-    const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
-      process.env.JWT_SECRET as string,
-      { expiresIn: '24h' }
-    );
+    // Generate tokens using existing function
+    const tokens = await generateTokens(user);
 
     // Remove password from response
     const { password, ...userWithoutPassword } = user;
 
+    // Determine if this is a new user
+    const isNewUser = user.createdAt.getTime() === user.updatedAt.getTime();
+    
     return sendResponse(
       res,
       HTTP_STATUS.OK,
-      'Google login successful',
-      { user: userWithoutPassword, token }
+      isNewUser ? 'Google signup successful' : 'Google login successful',
+      { 
+        
+        user: userWithoutPassword, 
+        tokens,
+        platform: platformInfo.platform,
+        isNewUser: isNewUser,
+        requiresProfileCompletion: isNewUser && !user.bioCompleted
+      }
     );
   } catch (error) {
     console.error('Error in Google login:', error);
