@@ -1,6 +1,6 @@
 
 export interface IUser {
-  id?: number;
+  id?: string;
   fullName: string;
   email: string;
   password?: string;
@@ -29,7 +29,7 @@ export interface IUserResponse {
 
 
 export interface JwtTokenPayload {
-  id: number;
+  id: string;
   email: string;
   role: string;
 }
