@@ -3,23 +3,32 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-// Create Prisma client instance
+const {
+  DB_USER,
+  DB_PASSWORD,
+  DB_HOST,
+  DB_PORT,
+  DB_NAME,
+} = process.env;
+
+// Neon requires SSL mode enabled
+const databaseUrl = `postgresql://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=require&schema=public`;
+
 const prisma = new PrismaClient({
   datasources: {
     db: {
-      url: process.env.DATABASE_URL
+      url: databaseUrl,
     },
   },
   log: ['query', 'info', 'warn', 'error'],
 });
 
-// Test the connection
 prisma.$connect()
   .then(() => {
-    console.log('Database connection established');
+    console.log('✅ Database connection established (Neon.tech)');
   })
-  .catch((error : any) => {
-    console.error('Unable to connect to the database:', error);
+  .catch((error: any) => {
+    console.error('❌ Unable to connect to the database:', error);
   });
 
 export default prisma;
