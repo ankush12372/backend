@@ -6,6 +6,8 @@ import jwt from 'jsonwebtoken';
 import { IUser, JwtTokenPayload } from '../interfaces/user.interface';
 import otpService from '../services/otpService';
 import * as mailgunService from '../services/mailGunServices';
+import googleAuthService from '../services/googleAuthService';
+import { detectPlatform, isPlatformSupported } from '../utils/platformDetection';
 
 // Send OTP to email for verification before signup
 
@@ -339,15 +341,66 @@ export const resendOtp = async (req: Request, res: Response) => {
 // Social login methods
 export const googleLogin = async (req: Request, res: Response) => {
   try {
-    const { googleId, email, fullName, avatarUrl } = req.body;
+    const { idToken, accessToken, platform } = req.body;
 
-    if (!googleId || !email) {
+    // Validate required fields
+    if (!idToken && !accessToken) {
       return sendResponse(
         res,
         HTTP_STATUS.BAD_REQUEST,
-        'Google ID and email are required'
+        'Google ID token or access token is required'
       );
     }
+
+    // Detect platform
+    const platformInfo = detectPlatform(req);
+    
+    if (!isPlatformSupported(platformInfo.platform)) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Unsupported platform. Please specify platform as web, android, or ios'
+      );
+    }
+
+    // Validate environment variables
+    if (!googleAuthService.validateEnvironment()) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.INTERNAL_SERVER,
+        'Google OAuth configuration is incomplete'
+      );
+    }
+
+    let googleUserInfo;
+
+    try {
+      // Verify Google token
+      if (idToken) {
+        googleUserInfo = await googleAuthService.verifyGoogleToken(idToken, req);
+      } else if (accessToken) {
+        googleUserInfo = await googleAuthService.verifyAccessToken(accessToken);
+      }
+    } catch (error) {
+      console.error('Google token verification failed:', error);
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'Invalid Google token',
+        null,
+        error instanceof Error ? error.message : 'Token verification failed'
+      );
+    }
+
+    if (!googleUserInfo) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Failed to retrieve user information from Google'
+      );
+    }
+
+    const { id: googleId, email, name: fullName, picture: avatarUrl, verified_email } = googleUserInfo;
 
     // Check if user already exists with this email
     let user = await prisma.user.findUnique({
@@ -355,12 +408,24 @@ export const googleLogin = async (req: Request, res: Response) => {
     });
 
     if (user) {
-      // If user exists but doesn't have googleId, update it
+      // If user exists but doesn't have googleId, update it (account linking)
       if (!user.googleId) {
         user = await prisma.user.update({
           where: { id: user.id },
-          data: { googleId, loginMethod: 'google' }
+          data: { 
+            googleId, 
+            loginMethod: 'google',
+            // Update avatar if not set
+            ...(user.avatarUrl ? {} : { avatarUrl })
+          }
         });
+      } else if (user.googleId !== googleId) {
+        // Handle case where Google ID doesn't match (potential security issue)
+        return sendResponse(
+          res,
+          409, // CONFLICT status code
+          'Account conflict: This email is associated with a different Google account'
+        );
       }
     } else {
       // Create new user
@@ -377,21 +442,27 @@ export const googleLogin = async (req: Request, res: Response) => {
       });
     }
 
-    // Generate token
-    const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
-      process.env.JWT_SECRET as string,
-      { expiresIn: '24h' }
-    );
+    // Generate tokens using existing function
+    const tokens = await generateTokens(user);
 
     // Remove password from response
     const { password, ...userWithoutPassword } = user;
 
+    // Determine if this is a new user
+    const isNewUser = user.createdAt.getTime() === user.updatedAt.getTime();
+    
     return sendResponse(
       res,
       HTTP_STATUS.OK,
-      'Google login successful',
-      { user: userWithoutPassword, token }
+      isNewUser ? 'Google signup successful' : 'Google login successful',
+      { 
+        
+        user: userWithoutPassword, 
+        tokens,
+        platform: platformInfo.platform,
+        isNewUser: isNewUser,
+        requiresProfileCompletion: isNewUser && !user.bioCompleted
+      }
     );
   } catch (error) {
     console.error('Error in Google login:', error);
@@ -650,6 +721,199 @@ export const refreshToken = async (req: Request, res: Response) => {
       res,
       HTTP_STATUS.BAD_REQUEST,
       'Unable to refresh token',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Forgot Password - Send OTP to email
+export const forgotPassword = async (req: Request, res: Response) => {
+  try {
+    const { email } = req.body;
+
+    // Check if email is provided
+    if (!email) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Email is required'
+      );
+    }
+
+    // Check if user exists
+    const user = await prisma.user.findUnique({
+      where: { email }
+    });
+
+    if (!user) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'No account found with this email'
+      );
+    }
+
+    // Generate OTP and save it
+    const otpData = await otpService.createOtp(email);
+
+    // Send password reset email
+    const isEmailSent = await mailgunService.sendPasswordResetEmail(email, otpData.otp);
+
+    if (!isEmailSent) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Failed to send password reset email'
+      );
+    }
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Password reset OTP sent successfully',
+      { message: 'Please check your email for the password reset code' }
+    );
+  } catch (error) {
+    console.error('Error in forgot password:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to process forgot password request',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Verify Reset OTP (optional intermediate step)
+export const verifyResetOtp = async (req: Request, res: Response) => {
+  try {
+    const { email, otp } = req.body;
+
+    // Check if both email and OTP are provided
+    if (!email || !otp) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Email and OTP are required'
+      );
+    }
+
+    // Check if user exists
+    const user = await prisma.user.findUnique({
+      where: { email }
+    });
+
+    if (!user) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'User not found'
+      );
+    }
+
+    // Verify the OTP
+    const isValidOtp = await otpService.verifyOtp(email, otp);
+
+    if (!isValidOtp) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Invalid or expired OTP'
+      );
+    }
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'OTP verified successfully',
+      { verified: true, message: 'You can now reset your password' }
+    );
+  } catch (error) {
+    console.error('Error verifying reset OTP:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to verify OTP',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Reset Password with OTP verification
+export const resetPassword = async (req: Request, res: Response) => {
+  try {
+    const { email, otp, newPassword } = req.body;
+
+    // Validate inputs
+    if (!email || !otp || !newPassword) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Email, OTP, and new password are required'
+      );
+    }
+
+    // Validate password strength
+    if (newPassword.length < 6) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Password must be at least 6 characters long'
+      );
+    }
+
+    // Check if user exists
+    const user = await prisma.user.findUnique({
+      where: { email }
+    });
+
+    if (!user) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'User not found'
+      );
+    }
+
+    // Verify the OTP
+    const isValidOtp = await otpService.verifyOtp(email, otp);
+
+    if (!isValidOtp) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Invalid or expired OTP'
+      );
+    }
+
+    // Hash the new password
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
+
+    // Update user's password
+    await prisma.user.update({
+      where: { email },
+      data: { password: hashedPassword }
+    });
+
+    // Delete the OTP after successful password reset
+    await otpService.deleteOtp(email);
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Password reset successfully',
+      { message: 'You can now login with your new password' }
+    );
+  } catch (error) {
+    console.error('Error resetting password:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to reset password',
       null,
       error instanceof Error ? error.message : 'Unknown error'
     );

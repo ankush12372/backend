@@ -9,7 +9,10 @@ import {
   facebookLogin,
   instagramLogin,
   appleLogin,
-  refreshToken
+  refreshToken,
+  forgotPassword,
+  verifyResetOtp,
+  resetPassword
 } from '../controllers/authController';
 
 const router = express.Router();
@@ -25,6 +28,11 @@ router.post('/login', login);
 
 // Refresh token route
 router.post('/refresh-token', refreshToken);
+
+// Password reset flow
+router.post('/forgot-password', forgotPassword);
+router.post('/verify-reset-otp', verifyResetOtp);
+router.post('/reset-password', resetPassword);
 
 // Social login routes
 router.post('/google', googleLogin);

@@ -83,7 +83,7 @@ export const getUserById = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const user = await prisma.user.findUnique({
-      where: { id: parseInt(id) },
+      where: { id: String(id) },
     });
 
     if (!user) {
@@ -130,7 +130,7 @@ export const updateUser = async (req: Request, res: Response) => {
     }
 
     const user = await prisma.user.update({
-      where: { id: parseInt(id) },
+      where: { id: String(id) },
       data: {
         fullName,
         email,
@@ -172,8 +172,9 @@ export const deleteUser = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     await prisma.user.delete({
-      where: { id: parseInt(id) },
+      where: { id: String(id) },
     });
+    
 
     return sendResponse(
       res,
@@ -202,7 +203,7 @@ export const updateProfile = async (req: Request, res: Response) => {
       );
     }
 
-    const userId = req.user.id;
+    const userId = String(req.user.id);
     // Check if data is wrapped in updateData or directly in request body
     const updateData = req.body.updateData || req.body;
     
