@@ -83,7 +83,7 @@ export const getUserById = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const user = await prisma.user.findUnique({
-      where: { id: String(id) },
+      where: { id: Number(id) },
     });
 
     if (!user) {
@@ -130,7 +130,7 @@ export const updateUser = async (req: Request, res: Response) => {
     }
 
     const user = await prisma.user.update({
-      where: { id: String(id) },
+      where: { id: Number(id) },
       data: {
         fullName,
         email,
@@ -172,7 +172,7 @@ export const deleteUser = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     await prisma.user.delete({
-      where: { id: String(id) },
+      where: { id: Number(id) },
     });
     
 
@@ -254,7 +254,7 @@ export const updateProfile = async (req: Request, res: Response) => {
     console.log('Filtered update data:', JSON.stringify(filteredUpdateData));
 
     const updatedUser = await prisma.user.update({
-      where: { id: userId },
+      where: { id: Number(userId) },
       data: filteredUpdateData,
       select: {
         id: true,
