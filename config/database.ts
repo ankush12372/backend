@@ -12,7 +12,7 @@ const {
 } = process.env;
 
 // Neon requires SSL mode enabled
-const databaseUrl = `postgresql://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=require&schema=public`;
+const databaseUrl = `postgresql://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}?schema=public`;
 
 const prisma = new PrismaClient({
   datasources: {
