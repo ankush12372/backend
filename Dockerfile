@@ -31,5 +31,5 @@ COPY --from=builder /app /app
 EXPOSE 5000
 
 # Default command for dev (not build)
-CMD ["npm", "run", "dev"]
+CMD ["npm", "run", "dev","sh", "-c", "npx prisma migrate deploy && npm run start"]
 
