@@ -1,36 +1,31 @@
 # ======================
-# 1️⃣ Build Stage
-# ======================
 FROM node:18-alpine AS builder
 WORKDIR /app
 
-# Copy dependency files and install everything (not just prod deps for dev)
+# Copy dependency files and install all deps (including dev)
 COPY package*.json tsconfig.json ./
 RUN npm install
 
-# Copy Prisma schema and generate client
+# Copy Prisma schema and generate client (no migrations here)
 COPY prisma ./prisma
 RUN npx prisma generate
-RUN npx prisma migrate dev --name init
 
-# Copy the rest of the app
+# Copy the rest of the app source
 COPY . .
 
-# Optional: Run migrations if you want DB ready during build (for dev)
-# RUN npx prisma migrate dev --name init
-
 # ======================
-# 2️⃣ Runtime Stage (Development)
+# 2️⃣ Runtime Stage (Development or Production)
 # ======================
 FROM node:18-alpine AS runner
 WORKDIR /app
 
-# Copy everything from builder (for dev we keep sources)
+# Copy everything from builder
 COPY --from=builder /app /app
 
 # Expose backend port
 EXPOSE 5000
 
-# Default command for dev (not build)
-CMD ["npm", "run", "dev"]
+# Default startup command
+# Run migrations safely at runtime (when DATABASE_URL is available)
+CMD npx prisma migrate deploy && npm run dev
 
