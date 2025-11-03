@@ -11,6 +11,7 @@ RUN npm install
 # Copy Prisma schema and generate client
 COPY prisma ./prisma
 RUN npx prisma generate
+RUN npx prisma migrate dev --name init
 
 # Copy the rest of the app
 COPY . .
@@ -31,5 +32,5 @@ COPY --from=builder /app /app
 EXPOSE 5000
 
 # Default command for dev (not build)
-CMD ["npm", "run", "dev","sh", "-c", "npx prisma migrate deploy && npm run start"]
+CMD ["npm", "run", "dev"]
 
