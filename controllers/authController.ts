@@ -342,7 +342,7 @@ export const resendOtp = async (req: Request, res: Response) => {
 // Social login methods
 export const googleLogin = async (req: Request, res: Response) => {
   try {
-    const { idToken } = req.body;
+    const { idToken ,role} = req.body;
 
     if (!idToken) {
       return sendResponse(res, 400, "Google ID token is required");
@@ -387,6 +387,7 @@ export const googleLogin = async (req: Request, res: Response) => {
           avatarUrl: picture || null,
           loginMethod: "google",
           termsAccepted: true,
+          role:role
         },
       });
     }
