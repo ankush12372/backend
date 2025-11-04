@@ -40,7 +40,7 @@ router.post('/reset-password', resetPassword);
 
 // Social login routes
 router.post('/google/login', googleLogin);
-router.post('/facebook', facebookLogin);
+router.post('/facebook/login', facebookLogin);
 router.post('/instagram', instagramLogin);
 router.post('/apple', appleLogin);
 
