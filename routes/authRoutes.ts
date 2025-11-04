@@ -35,7 +35,7 @@ router.post('/verify-reset-otp', verifyResetOtp);
 router.post('/reset-password', resetPassword);
 
 // Social login routes
-router.post('/google', googleLogin);
+router.post('/google/login', googleLogin);
 router.post('/facebook', facebookLogin);
 router.post('/instagram', instagramLogin);
 router.post('/apple', appleLogin);
