@@ -1,9 +1,9 @@
 import express from 'express';
-import { 
-  signup, 
-  login, 
-  sendOtp, 
-  verifyOtp, 
+import {
+  signup,
+  login,
+  sendOtp,
+  verifyOtp,
   resendOtp,
   googleLogin,
   facebookLogin,
@@ -12,8 +12,11 @@ import {
   refreshToken,
   forgotPassword,
   verifyResetOtp,
-  resetPassword
+  resetPassword,
+  me
 } from '../controllers/authController';
+import { authenticateToken } from '../middleware/auth';
+
 
 const router = express.Router();
 
@@ -25,6 +28,7 @@ router.post('/resend-otp', resendOtp);
 // User authentication
 router.post('/signup', signup);
 router.post('/login', login);
+router.get('/me', authenticateToken, me);
 
 // Refresh token route
 router.post('/refresh-token', refreshToken);

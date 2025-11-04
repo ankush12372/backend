@@ -853,3 +853,51 @@ export const resetPassword = async (req: Request, res: Response) => {
     );
   }
 };
+
+//for me api 
+
+export const me = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) {
+      return sendResponse(res, HTTP_STATUS.UNAUTHORIZED, 'User not authenticated');
+    }
+
+    const userId = req.user.id;
+
+    // Fetch user from database
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        avatarUrl: true,
+        loginMethod: true,
+        bioText: true,
+        interests: true,
+        skills: true,
+        bioCompleted: true,
+        termsAccepted: true,
+        role: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (!user) {
+      return sendResponse(res, HTTP_STATUS.NOT_FOUND, 'User not found');
+    }
+
+    // Send user profile
+    return sendResponse(res, HTTP_STATUS.OK, 'User profile fetched successfully', user);
+  } catch (error: any) {
+    console.error('Error fetching user profile:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.INTERNAL_SERVER,
+      'Unable to fetch user profile',
+      null,
+      error.message || 'Unknown error'
+    );
+  }
+}

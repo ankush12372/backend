@@ -16,9 +16,10 @@ router.use(authenticateToken);
 
 router.post('/', createUser);
 router.get('/', getUsers);
-router.get('/:id', getUserById);
+// router.get('/:id', getUserById);
 router.put('/:id', updateUser);
 router.delete('/:id', deleteUser);
-router.patch('/profile', authenticateToken, updateProfile); // New endpoint for updating own profile with partial fields
+router.patch('/profile', authenticateToken, updateProfile);
+
 
 export default router;

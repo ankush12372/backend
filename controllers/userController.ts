@@ -174,7 +174,7 @@ export const deleteUser = async (req: Request, res: Response) => {
     await prisma.user.delete({
       where: { id: id as any },
     });
-    
+
 
     return sendResponse(
       res,
@@ -206,7 +206,7 @@ export const updateProfile = async (req: Request, res: Response) => {
     const userId = String(req.user.id);
     // Check if data is wrapped in updateData or directly in request body
     const updateData = req.body.updateData || req.body;
-    
+
     // Debug logs to see what data is being received
     console.log('Request body:', JSON.stringify(req.body));
     console.log('Update data extracted:', JSON.stringify(updateData));
@@ -249,7 +249,7 @@ export const updateProfile = async (req: Request, res: Response) => {
       // If user is updating these fields but not all are filled, mark false
       filteredUpdateData.bioCompleted = false;
     }
-    
+
     // Log the filtered data that will be used for update
     console.log('Filtered update data:', JSON.stringify(filteredUpdateData));
 
@@ -289,3 +289,4 @@ export const updateProfile = async (req: Request, res: Response) => {
     );
   }
 };
+
