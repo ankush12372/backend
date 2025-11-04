@@ -8,6 +8,7 @@ import otpService from '../services/otpService';
 import * as mailgunService from '../services/mailGunServices';
 import googleAuthService from '../services/googleAuthService';
 import { detectPlatform, isPlatformSupported } from '../utils/platformDetection';
+import FacebookAuthService from "../services/FaceBookAuthService";
 
 // Send OTP to email for verification before signup
 
@@ -410,74 +411,56 @@ export const googleLogin = async (req: Request, res: Response) => {
   }
 };
 
+//for facebook login
 export const facebookLogin = async (req: Request, res: Response) => {
   try {
-    const { facebookId, email, fullName, avatarUrl } = req.body;
+    const { accessToken } = req.body;
 
-    if (!facebookId || !email) {
-      return sendResponse(
-        res,
-        HTTP_STATUS.BAD_REQUEST,
-        'Facebook ID and email are required'
-      );
+    if (!accessToken) {
+      return sendResponse(res, 400, "Access token required");
+    }
+    const fbUser = await FacebookAuthService.verifyFacebookToken(accessToken);
+
+    const { id: facebookId, email, name, picture } = fbUser;
+
+    if (!email) {
+      return sendResponse(res, 400, "Facebook account does not have email");
     }
 
-    // Check if user already exists with this email
-    let user = await prisma.user.findUnique({
-      where: { email }
-    });
+    let user = await prisma.user.findUnique({ where: { email } });
 
-    if (user) {
-      // If user exists but doesn't have facebookId, update it
-      if (!user.facebookId) {
-        user = await prisma.user.update({
-          where: { id: user.id },
-          data: { facebookId, loginMethod: 'facebook' }
-        });
-      }
-    } else {
-      // Create new user
+    if (!user) {
       user = await prisma.user.create({
         data: {
           email,
-          fullName: fullName || 'Facebook User',
-          password: 'NO_PASSWORD_SOCIAL_LOGIN', // Placeholder for required field
           facebookId,
-          avatarUrl: avatarUrl || null,
-          loginMethod: 'facebook',
-          termsAccepted: true, // Assuming terms are accepted via Facebook flow
+          fullName: name,
+          avatarUrl: picture?.data?.url || null,
+          password: "NO_PASSWORD_SOCIAL_LOGIN",
+          loginMethod: "facebook",
+          termsAccepted: true
         }
       });
     }
 
-    // Generate token
+    // Generate app JWT
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
+      { id: user.id, email: user.email },
       process.env.JWT_SECRET as string,
-      { expiresIn: '24h' }
+      { expiresIn: "24h" }
     );
 
-    // Remove password from response
-    const { password, ...userWithoutPassword } = user;
+    const { password, ...safeUser } = user;
 
-    return sendResponse(
-      res,
-      HTTP_STATUS.OK,
-      'Facebook login successful',
-      { user: userWithoutPassword, token }
-    );
-  } catch (error) {
-    console.error('Error in Facebook login:', error);
-    return sendResponse(
-      res,
-      HTTP_STATUS.BAD_REQUEST,
-      'Unable to login with Facebook',
-      null,
-      error instanceof Error ? error.message : 'Unknown error'
-    );
+    return sendResponse(res, HTTP_STATUS.OK, "Facebook login successful", {
+      user: safeUser,
+      token
+    });
+  } catch (err) {
+    console.error(err);
+    return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER, "Unable to login with Facebook", null);
   }
 };
-
 export const instagramLogin = async (req: Request, res: Response) => {
   try {
     const { instagramId, email, fullName, avatarUrl } = req.body;
