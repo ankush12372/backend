@@ -42,6 +42,6 @@ router.post('/reset-password', resetPassword);
 router.post('/google/login', googleLogin);
 router.post('/facebook/login', facebookLogin);
 router.post('/instagram', instagramLogin);
-router.post('/apple', appleLogin);
+router.post('/apple/login', appleLogin);
 
 export default router;
