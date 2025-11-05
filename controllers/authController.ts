@@ -9,7 +9,6 @@ import * as mailgunService from '../services/mailGunServices';
 import googleAuthService from '../services/googleAuthService';
 import { detectPlatform, isPlatformSupported } from '../utils/platformDetection';
 import FacebookAuthService from "../services/FaceBookAuthService";
-import AppleAuthService from "../services/AppleAuthService";
 // Send OTP to email for verification before signup
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -529,71 +528,71 @@ export const instagramLogin = async (req: Request, res: Response) => {
 };
 
 export const appleLogin = async (req: Request, res: Response) => {
-  try {
-    const { idToken } = req.body;
+  // try {
+  //   const { idToken } = req.body;
 
-    if (!idToken) {
-      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, 'Apple id_token is required');
-    }
+  //   if (!idToken) {
+  //     return sendResponse(res, HTTP_STATUS.BAD_REQUEST, 'Apple id_token is required');
+  //   }
 
-    const appleUser = await AppleAuthService.verifyAppleToken(idToken);
+  //   const appleUser = await AppleAuthService.verifyAppleToken(idToken);
 
-    if (!appleUser.appleId || !appleUser.email) {
-      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, 'Unable to extract Apple user info');
-    }
+  //   if (!appleUser.appleId || !appleUser.email) {
+  //     return sendResponse(res, HTTP_STATUS.BAD_REQUEST, 'Unable to extract Apple user info');
+  //   }
 
 
-    let user = await prisma.user.findUnique({
-      where: { email: String(appleUser.email) }
-    });
+  //   let user = await prisma.user.findUnique({
+  //     where: { email: String(appleUser.email) }
+  //   });
 
-    if (user) {
-      if (!user.appleId) {
-        user = await prisma.user.update({
-          where: { id: user.id },
-          data: { appleId: appleUser.appleId, loginMethod: 'apple' }
-        });
-      }
-    } else {
-      user = await prisma.user.create({
-        data: {
-          email: String(appleUser.email),
-          fullName: String(appleUser.fullName || 'Apple User'),
-          password: 'NO_PASSWORD_SOCIAL_LOGIN',
-          appleId: appleUser.appleId,
-          // avatarUrl: avatarUrl || null,
-          loginMethod: 'apple',
-          termsAccepted: true,
-        }
-      });
-    }
+  //   if (user) {
+  //     if (!user.appleId) {
+  //       user = await prisma.user.update({
+  //         where: { id: user.id },
+  //         data: { appleId: appleUser.appleId, loginMethod: 'apple' }
+  //       });
+  //     }
+  //   } else {
+  //     user = await prisma.user.create({
+  //       data: {
+  //         email: String(appleUser.email),
+  //         fullName: String(appleUser.fullName || 'Apple User'),
+  //         password: 'NO_PASSWORD_SOCIAL_LOGIN',
+  //         appleId: appleUser.appleId,
+  //         // avatarUrl: avatarUrl || null,
+  //         loginMethod: 'apple',
+  //         termsAccepted: true,
+  //       }
+  //     });
+  //   }
 
-    // 3️⃣ Generate JWT
-    const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
-      process.env.JWT_SECRET as string,
-      { expiresIn: '24h' }
-    );
+  //   // 3️⃣ Generate JWT
+  //   const token = jwt.sign(
+  //     { id: user.id, email: user.email, role: user.role },
+  //     process.env.JWT_SECRET as string,
+  //     { expiresIn: '24h' }
+  //   );
 
-    const { password, ...userWithoutPassword } = user;
+  //   const { password, ...userWithoutPassword } = user;
 
-    return sendResponse(
-      res,
-      HTTP_STATUS.OK,
-      'Apple login successful',
-      { user: userWithoutPassword, token }
-    );
+  //   return sendResponse(
+  //     res,
+  //     HTTP_STATUS.OK,
+  //     'Apple login successful',
+  //     { user: userWithoutPassword, token }
+  //   );
 
-  } catch (error) {
-    console.error('Error in Apple login:', error);
-    return sendResponse(
-      res,
-      HTTP_STATUS.BAD_REQUEST,
-      'Unable to login with Apple',
-      null,
-      error instanceof Error ? error.message : 'Unknown error'
-    );
-  }
+  // } catch (error) {
+  //   console.error('Error in Apple login:', error);
+  //   return sendResponse(
+  //     res,
+  //     HTTP_STATUS.BAD_REQUEST,
+  //     'Unable to login with Apple',
+  //     null,
+  //     error instanceof Error ? error.message : 'Unknown error'
+  //   );
+  // }
 };
 
 export const refreshToken = async (req: Request, res: Response) => {
