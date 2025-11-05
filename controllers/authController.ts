@@ -9,7 +9,7 @@ import * as mailgunService from '../services/mailGunServices';
 import googleAuthService from '../services/googleAuthService';
 import { detectPlatform, isPlatformSupported } from '../utils/platformDetection';
 import FacebookAuthService from "../services/FaceBookAuthService";
-
+import AppleAuthService from "../services/AppleAuthService";
 // Send OTP to email for verification before signup
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -342,7 +342,7 @@ export const resendOtp = async (req: Request, res: Response) => {
 // Social login methods
 export const googleLogin = async (req: Request, res: Response) => {
   try {
-    const { idToken ,role} = req.body;
+    const { idToken, role } = req.body;
 
     if (!idToken) {
       return sendResponse(res, 400, "Google ID token is required");
@@ -387,7 +387,7 @@ export const googleLogin = async (req: Request, res: Response) => {
           avatarUrl: picture || null,
           loginMethod: "google",
           termsAccepted: true,
-          role:role
+          role: role
         },
       });
     }
@@ -415,7 +415,7 @@ export const googleLogin = async (req: Request, res: Response) => {
 //for facebook login
 export const facebookLogin = async (req: Request, res: Response) => {
   try {
-    const { accessToken } = req.body;
+    const { accessToken, role } = req.body;
 
     if (!accessToken) {
       return sendResponse(res, 400, "Access token required");
@@ -435,6 +435,7 @@ export const facebookLogin = async (req: Request, res: Response) => {
         data: {
           email,
           facebookId,
+          role: role,
           fullName: name,
           avatarUrl: picture?.data?.url || null,
           password: "NO_PASSWORD_SOCIAL_LOGIN",
@@ -445,23 +446,20 @@ export const facebookLogin = async (req: Request, res: Response) => {
     }
 
     // Generate app JWT
-    const token = jwt.sign(
-      { id: user.id, email: user.email },
-      process.env.JWT_SECRET as string,
-      { expiresIn: "24h" }
-    );
+    const tokens = await generateTokens(user);
 
     const { password, ...safeUser } = user;
 
     return sendResponse(res, HTTP_STATUS.OK, "Facebook login successful", {
       user: safeUser,
-      token
+      tokens
     });
-  } catch (err) {
-    console.error(err);
-    return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER, "Unable to login with Facebook", null);
+  } catch (err: any) {
+    return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER, err?.message, null);
   }
 };
+
+//for instagram
 export const instagramLogin = async (req: Request, res: Response) => {
   try {
     const { instagramId, email, fullName, avatarUrl } = req.body;
@@ -532,52 +530,51 @@ export const instagramLogin = async (req: Request, res: Response) => {
 
 export const appleLogin = async (req: Request, res: Response) => {
   try {
-    const { appleId, email, fullName, avatarUrl } = req.body;
+    const { idToken } = req.body;
 
-    if (!appleId || !email) {
-      return sendResponse(
-        res,
-        HTTP_STATUS.BAD_REQUEST,
-        'Apple ID and email are required'
-      );
+    if (!idToken) {
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, 'Apple id_token is required');
     }
 
-    // Check if user already exists with this email
+    const appleUser = await AppleAuthService.verifyAppleToken(idToken);
+
+    if (!appleUser.appleId || !appleUser.email) {
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, 'Unable to extract Apple user info');
+    }
+
+
     let user = await prisma.user.findUnique({
-      where: { email }
+      where: { email: String(appleUser.email) }
     });
 
     if (user) {
-      // If user exists but doesn't have appleId, update it
       if (!user.appleId) {
         user = await prisma.user.update({
           where: { id: user.id },
-          data: { appleId, loginMethod: 'apple' }
+          data: { appleId: appleUser.appleId, loginMethod: 'apple' }
         });
       }
     } else {
-      // Create new user
       user = await prisma.user.create({
         data: {
-          email,
-          fullName: fullName || 'Apple User',
-          password: 'NO_PASSWORD_SOCIAL_LOGIN', // Placeholder for required field
-          appleId,
-          avatarUrl: avatarUrl || null,
+          email: String(appleUser.email),
+          fullName: String(appleUser.fullName || 'Apple User'),
+          password: 'NO_PASSWORD_SOCIAL_LOGIN',
+          appleId: appleUser.appleId,
+          // avatarUrl: avatarUrl || null,
           loginMethod: 'apple',
-          termsAccepted: true, // Assuming terms are accepted via Apple flow
+          termsAccepted: true,
         }
       });
     }
 
-    // Generate token
+    // 3️⃣ Generate JWT
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role },
       process.env.JWT_SECRET as string,
       { expiresIn: '24h' }
     );
 
-    // Remove password from response
     const { password, ...userWithoutPassword } = user;
 
     return sendResponse(
@@ -586,6 +583,7 @@ export const appleLogin = async (req: Request, res: Response) => {
       'Apple login successful',
       { user: userWithoutPassword, token }
     );
+
   } catch (error) {
     console.error('Error in Apple login:', error);
     return sendResponse(
