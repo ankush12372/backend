@@ -3,6 +3,8 @@ import prisma from '../config/database';
 import { IUser } from '../interfaces/user.interface';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
 import bcrypt from 'bcryptjs';
+import googleAuthService from '../services/googleAuthService';
+import FaceBookAuthService from '../services/FaceBookAuthService';
 
 export const createUser = async (req: Request, res: Response) => {
   try {
@@ -190,6 +192,50 @@ export const deleteUser = async (req: Request, res: Response) => {
       null,
       error instanceof Error ? error.message : 'Unknown error'
     );
+  }
+};
+//user exist 
+export const userExist = async (req: Request, res: Response) => {
+  try {
+    const { loginMethod, token } = req.body;
+
+    if (!loginMethod || !token) {
+      return sendResponse(res, HTTP_STATUS.VALIDATION_ERROR, "Login method and token are required");
+    }
+
+    let email: string | undefined;
+
+    switch (loginMethod.toLowerCase()) {
+      case "google":
+        const googleUser = await googleAuthService.verifyGoogleToken(token);
+        email = googleUser.email;
+        break;
+      case "facebook":
+        const fbUser = await FaceBookAuthService.verifyFacebookToken(token);
+        email = fbUser.email;
+        break;
+      case "instagram":
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Instagram login not implemented yet");
+      default:
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Invalid login method");
+    }
+
+    if (!email) {
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Unable to fetch email from token");
+    }
+    const user = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      user ? "User exists" : "User does not exist",
+      { exist: !!user }
+    );
+
+  } catch (error: any) {
+    return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER, "Something went wrong", { error: error.message });
   }
 };
 
