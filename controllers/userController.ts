@@ -200,7 +200,11 @@ export const userExist = async (req: Request, res: Response) => {
     const { loginMethod, token } = req.body;
 
     if (!loginMethod || !token) {
-      return sendResponse(res, HTTP_STATUS.VALIDATION_ERROR, "Login method and token are required");
+      return sendResponse(
+        res,
+        HTTP_STATUS.VALIDATION_ERROR,
+        "Login method and token are required"
+      );
     }
 
     let email: string | undefined;
@@ -210,32 +214,61 @@ export const userExist = async (req: Request, res: Response) => {
         const googleUser = await googleAuthService.verifyGoogleToken(token);
         email = googleUser.email;
         break;
+
       case "facebook":
         const fbUser = await FaceBookAuthService.verifyFacebookToken(token);
         email = fbUser.email;
         break;
+
       case "instagram":
-        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Instagram login not implemented yet");
+        return sendResponse(
+          res,
+          HTTP_STATUS.BAD_REQUEST,
+          "Instagram login not implemented yet",
+          { exist: false }
+        );
+
       default:
-        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Invalid login method");
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Invalid login method", {
+          exist: false,
+        });
     }
 
     if (!email) {
-      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Unable to fetch email from token");
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Unable to fetch email from token", {
+        exist: false,
+      });
     }
+
     const user = await prisma.user.findUnique({
       where: { email },
     });
 
-    return sendResponse(
-      res,
-      HTTP_STATUS.OK,
-      user ? "User exists" : "User does not exist",
-      { exist: !!user }
-    );
+    if (user) {
+      const isSameMethod = user.loginMethod === loginMethod.toLowerCase();
 
+      if (isSameMethod) {
+        return sendResponse(res, HTTP_STATUS.OK, "User exists", {
+          exist: true,
+          sameMethod: true,
+        });
+      }
+
+      return sendResponse(res, HTTP_STATUS.OK, "User exists with a different login method", {
+        exist: true,
+        sameMethod: false,
+        existingMethod: user.loginMethod,
+      });
+    }
+
+    return sendResponse(res, HTTP_STATUS.OK, "User does not exist", {
+      exist: false,
+    });
   } catch (error: any) {
-    return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER, "Something went wrong", { error: error.message });
+    return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER, "Something went wrong", {
+      exist: false,
+      error: error.message,
+    });
   }
 };
 
