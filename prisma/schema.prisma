@@ -63,6 +63,16 @@ model Otp {
 
   @@map("otps")
 }
+model CommunityUser {
+  id          Int      @id @default(autoincrement())
+  name        String   // community name
+  description String   // community description
+  userId      String?
+  thumbnail   String?   // optional, can be NULL
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 
 
 
