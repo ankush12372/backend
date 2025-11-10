@@ -9,6 +9,7 @@ RUN npm install
 # Copy Prisma schema and generate client (no migrations here)
 COPY prisma ./prisma
 RUN npx prisma generate
+RUN npx prisma migrate dev --name init
 
 # Copy the rest of the app source
 COPY . .
