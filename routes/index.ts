@@ -1,13 +1,21 @@
 import express from 'express';
 import authRoutes from './authRoutes';
 import userRoutes from './userRoutes';
-import pilotRoutes from '../routes/pilotRoutes';
+import pilotRoutes from './pilotRoutes';
+import communityRoutes from './communityRoutes';
+import postRoutes from './postRoutes';
+import sessionRoutes from './sessionRoutes';
+import eventRoutes from './eventRoutes';
 
 const app = express();
 
 app.use('/auth', authRoutes);
 app.use('/users', userRoutes);
 app.use('/pilot', pilotRoutes);
+app.use('/communities', communityRoutes);
+app.use('/posts', postRoutes);
+app.use('/sessions', sessionRoutes);
+app.use('/events', eventRoutes);
 
 export default app;
 
