@@ -43,16 +43,16 @@ export const create = async (req: Request, res: Response) => {
         }
 
         // Create community user
-        const newCommunity = await prisma.communityUser.create({
-            data: {
-                name,
-                description,
-                userId: user_id,
-                thumbnail
-            },
-        });
+        // const newCommunity = await prisma.communityUser.create({
+        //     data: {
+        //         name,
+        //         description,
+        //         userId: user_id,
+        //         thumbnail
+        //     },
+        // });
 
-        return sendResponse(res, HTTP_STATUS.CREATED, "Community created successfully", newCommunity);
+        return sendResponse(res, HTTP_STATUS.CREATED, "Community created successfully");
     } catch (error) {
         console.error("Error creating community:", error);
         return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER, "Error creating community");

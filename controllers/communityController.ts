@@ -1,0 +1,576 @@
+import { Request, Response } from 'express';
+import prisma from '../config/database';
+import { sendResponse, HTTP_STATUS } from '../utils/response';
+
+// Create a new community
+export const createCommunity = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'User not authenticated'
+      );
+    }
+
+    const { name, description, thumbnailUrl, coverImageUrl, category, isPublic } = req.body;
+
+    if (!name || !description) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Name and description are required'
+      );
+    }
+
+    const community = await prisma.community.create({
+      data: {
+        name,
+        description,
+        thumbnailUrl,
+        coverImageUrl,
+        category: category || 'other',
+        isPublic: isPublic !== undefined ? isPublic : true,
+        creatorId: req.user.id,
+        memberCount: 1 // Creator is automatically a member
+      },
+      include: {
+        creator: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            avatarUrl: true,
+            role: true
+          }
+        }
+      }
+    });
+
+    // Automatically add creator as admin member
+    await prisma.communityMember.create({
+      data: {
+        communityId: community.id,
+        userId: req.user.id,
+        role: 'admin'
+      }
+    });
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.CREATED,
+      'Community created successfully',
+      community
+    );
+  } catch (error) {
+    console.error('Error creating community:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to create community',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Get all communities (with optional category filter)
+export const getCommunities = async (req: Request, res: Response) => {
+  try {
+    const { category, search, page = '1', limit = '10' } = req.query;
+
+    const pageNum = parseInt(page as string);
+    const limitNum = parseInt(limit as string);
+    const skip = (pageNum - 1) * limitNum;
+
+    const where: any = {};
+
+    if (category && category !== 'all') {
+      where.category = category;
+    }
+
+    if (search) {
+      where.OR = [
+        { name: { contains: search as string, mode: 'insensitive' } },
+        { description: { contains: search as string, mode: 'insensitive' } }
+      ];
+    }
+
+    const [communities, total] = await Promise.all([
+      prisma.community.findMany({
+        where,
+        skip,
+        take: limitNum,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          creator: {
+            select: {
+              id: true,
+              fullName: true,
+              avatarUrl: true,
+              role: true
+            }
+          },
+          _count: {
+            select: {
+              members: true,
+              posts: true
+            }
+          }
+        }
+      }),
+      prisma.community.count({ where })
+    ]);
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Communities retrieved successfully',
+      {
+        communities,
+        pagination: {
+          total,
+          page: pageNum,
+          limit: limitNum,
+          totalPages: Math.ceil(total / limitNum)
+        }
+      }
+    );
+  } catch (error) {
+    console.error('Error fetching communities:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to fetch communities',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Get single community by ID
+export const getCommunityById = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    const community = await prisma.community.findUnique({
+      where: { id },
+      include: {
+        creator: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            avatarUrl: true,
+            role: true,
+            bioText: true
+          }
+        },
+        _count: {
+          select: {
+            members: true,
+            posts: true,
+            events: true
+          }
+        }
+      }
+    });
+
+    if (!community) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'Community not found'
+      );
+    }
+
+    // Check if current user is a member
+    let userMembership = null;
+    if (req.user?.id) {
+      userMembership = await prisma.communityMember.findUnique({
+        where: {
+          communityId_userId: {
+            communityId: id,
+            userId: req.user.id
+          }
+        }
+      });
+    }
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Community retrieved successfully',
+      {
+        ...community,
+        userMembership
+      }
+    );
+  } catch (error) {
+    console.error('Error fetching community:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to fetch community',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Update community
+export const updateCommunity = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'User not authenticated'
+      );
+    }
+
+    const { id } = req.params;
+    const { name, description, thumbnailUrl, coverImageUrl, category, isPublic } = req.body;
+
+    // Check if user is admin of the community
+    const membership = await prisma.communityMember.findUnique({
+      where: {
+        communityId_userId: {
+          communityId: id,
+          userId: req.user.id
+        }
+      }
+    });
+
+    if (!membership || membership.role !== 'admin') {
+      return sendResponse(
+        res,
+        HTTP_STATUS.FORBIDDEN,
+        'Only community admins can update the community'
+      );
+    }
+
+    const updateData: any = {};
+    if (name) updateData.name = name;
+    if (description) updateData.description = description;
+    if (thumbnailUrl !== undefined) updateData.thumbnailUrl = thumbnailUrl;
+    if (coverImageUrl !== undefined) updateData.coverImageUrl = coverImageUrl;
+    if (category) updateData.category = category;
+    if (isPublic !== undefined) updateData.isPublic = isPublic;
+
+    const community = await prisma.community.update({
+      where: { id },
+      data: updateData,
+      include: {
+        creator: {
+          select: {
+            id: true,
+            fullName: true,
+            avatarUrl: true
+          }
+        }
+      }
+    });
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Community updated successfully',
+      community
+    );
+  } catch (error) {
+    console.error('Error updating community:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to update community',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Delete community
+export const deleteCommunity = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'User not authenticated'
+      );
+    }
+
+    const { id } = req.params;
+
+    // Check if user is the creator or admin
+    const community = await prisma.community.findUnique({
+      where: { id }
+    });
+
+    if (!community) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'Community not found'
+      );
+    }
+
+    if (community.creatorId !== req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.FORBIDDEN,
+        'Only the community creator can delete the community'
+      );
+    }
+
+    await prisma.community.delete({
+      where: { id }
+    });
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Community deleted successfully'
+    );
+  } catch (error) {
+    console.error('Error deleting community:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to delete community',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Join a community
+export const joinCommunity = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'User not authenticated'
+      );
+    }
+
+    const { id } = req.params;
+
+    // Check if community exists
+    const community = await prisma.community.findUnique({
+      where: { id }
+    });
+
+    if (!community) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'Community not found'
+      );
+    }
+
+    // Check if already a member
+    const existingMember = await prisma.communityMember.findUnique({
+      where: {
+        communityId_userId: {
+          communityId: id,
+          userId: req.user.id
+        }
+      }
+    });
+
+    if (existingMember) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Already a member of this community'
+      );
+    }
+
+    // Add user as member
+    const member = await prisma.communityMember.create({
+      data: {
+        communityId: id,
+        userId: req.user.id,
+        role: 'member'
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            avatarUrl: true
+          }
+        }
+      }
+    });
+
+    // Increment member count
+    await prisma.community.update({
+      where: { id },
+      data: {
+        memberCount: {
+          increment: 1
+        }
+      }
+    });
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.CREATED,
+      'Successfully joined the community',
+      member
+    );
+  } catch (error) {
+    console.error('Error joining community:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to join community',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Leave a community
+export const leaveCommunity = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'User not authenticated'
+      );
+    }
+
+    const { id } = req.params;
+
+    // Check if user is a member
+    const member = await prisma.communityMember.findUnique({
+      where: {
+        communityId_userId: {
+          communityId: id,
+          userId: req.user.id
+        }
+      }
+    });
+
+    if (!member) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Not a member of this community'
+      );
+    }
+
+    // Check if user is the creator
+    const community = await prisma.community.findUnique({
+      where: { id }
+    });
+
+    if (community?.creatorId === req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        'Community creator cannot leave. Please delete the community or transfer ownership first.'
+      );
+    }
+
+    // Remove member
+    await prisma.communityMember.delete({
+      where: {
+        communityId_userId: {
+          communityId: id,
+          userId: req.user.id
+        }
+      }
+    });
+
+    // Decrement member count
+    await prisma.community.update({
+      where: { id },
+      data: {
+        memberCount: {
+          decrement: 1
+        }
+      }
+    });
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Successfully left the community'
+    );
+  } catch (error) {
+    console.error('Error leaving community:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to leave community',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Get community members
+export const getCommunityMembers = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { page = '1', limit = '20' } = req.query;
+
+    const pageNum = parseInt(page as string);
+    const limitNum = parseInt(limit as string);
+    const skip = (pageNum - 1) * limitNum;
+
+    const [members, total] = await Promise.all([
+      prisma.communityMember.findMany({
+        where: { communityId: id },
+        skip,
+        take: limitNum,
+        orderBy: { joinedAt: 'desc' },
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              avatarUrl: true,
+              role: true,
+              bioText: true
+            }
+          }
+        }
+      }),
+      prisma.communityMember.count({ where: { communityId: id } })
+    ]);
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Community members retrieved successfully',
+      {
+        members,
+        pagination: {
+          total,
+          page: pageNum,
+          limit: limitNum,
+          totalPages: Math.ceil(total / limitNum)
+        }
+      }
+    );
+  } catch (error) {
+    console.error('Error fetching community members:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to fetch community members',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
