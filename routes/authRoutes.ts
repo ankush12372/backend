@@ -16,8 +16,6 @@ import {
   me
 } from '../controllers/authController';
 import { authenticateToken } from '../middleware/auth';
-import { userExist } from '../controllers/userController';
-
 
 const router = express.Router();
 
@@ -30,7 +28,6 @@ router.post('/resend-otp', resendOtp);
 router.post('/signup', signup);
 router.post('/login', login);
 router.get('/me', authenticateToken, me);
-router.post('/exist/account', userExist);
 
 // Refresh token route
 router.post('/refresh-token', refreshToken);

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/database';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
+import { triggerPusherEvent, PusherEvent, getPostChannel } from '../services/pusherService';
 
 // Create a post
 export const createPost = async (req: Request, res: Response) => {
@@ -13,7 +14,7 @@ export const createPost = async (req: Request, res: Response) => {
       );
     }
 
-    const { content, communityId, type, imageUrls, videoUrl } = req.body;
+    const { content, communityId, categoryId, type, subCategory, imageUrls, videoUrl } = req.body;
 
     if (!content || !communityId) {
       return sendResponse(
@@ -45,8 +46,10 @@ export const createPost = async (req: Request, res: Response) => {
       data: {
         content,
         communityId,
+        categoryId: categoryId || null,
         authorId: req.user.id,
         type: type || 'discussion',
+        subCategory: subCategory || 'discussions',
         imageUrls,
         videoUrl
       },
@@ -64,9 +67,26 @@ export const createPost = async (req: Request, res: Response) => {
             id: true,
             name: true
           }
+        },
+        category: {
+          select: {
+            id: true,
+            name: true,
+            slug: true
+          }
         }
       }
     });
+
+    // Trigger Pusher event for real-time update
+    await triggerPusherEvent(
+      getPostChannel(communityId, categoryId),
+      PusherEvent.POST_CREATED,
+      {
+        post,
+        timestamp: new Date().toISOString()
+      }
+    );
 
     return sendResponse(
       res,
@@ -211,8 +231,7 @@ export const getPostById = async (req: Request, res: Response) => {
         community: {
           select: {
             id: true,
-            name: true,
-            category: true
+            name: true
           }
         },
         _count: {

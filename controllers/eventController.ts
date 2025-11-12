@@ -190,8 +190,7 @@ export const getEventById = async (req: Request, res: Response) => {
         community: {
           select: {
             id: true,
-            name: true,
-            category: true
+            name: true
           }
         },
         _count: {

@@ -3,6 +3,7 @@ import {
   createCommunity,
   getCommunities,
   getCommunityById,
+  getDefaultCommunity,
   updateCommunity,
   deleteCommunity,
   joinCommunity,
@@ -15,6 +16,7 @@ const router = express.Router();
 const upload = multer();
 // Public routes
 router.get('/', getCommunities);
+router.get('/default', getDefaultCommunity);
 router.get('/:id', getCommunityById);
 
 // Protected routes
