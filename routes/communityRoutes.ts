@@ -10,15 +10,18 @@ import {
   getCommunityMembers
 } from '../controllers/communityController';
 import { authenticateToken } from '../middleware/auth';
-
+import multer from 'multer';
 const router = express.Router();
-
+const upload = multer();
 // Public routes
 router.get('/', getCommunities);
 router.get('/:id', getCommunityById);
 
 // Protected routes
-router.post('/', authenticateToken, createCommunity);
+router.post('/', authenticateToken, upload.fields([
+  { name: "thumbnail", maxCount: 1 },
+  { name: "coverImage", maxCount: 1 },
+]), createCommunity);
 router.put('/:id', authenticateToken, updateCommunity);
 router.delete('/:id', authenticateToken, deleteCommunity);
 router.post('/:id/join', authenticateToken, joinCommunity);

@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/database';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
-
+import S3Service from "../services/S3Service";
 // Create a new community
 export const createCommunity = async (req: Request, res: Response) => {
   try {
@@ -9,30 +9,50 @@ export const createCommunity = async (req: Request, res: Response) => {
       return sendResponse(
         res,
         HTTP_STATUS.UNAUTHORIZED,
-        'User not authenticated'
+        "User not authenticated"
       );
     }
 
-    const { name, description, thumbnailUrl, coverImageUrl, category, isPublic } = req.body;
+    const { name, description, category, isPublic } = req.body;
 
     if (!name || !description) {
       return sendResponse(
         res,
         HTTP_STATUS.BAD_REQUEST,
-        'Name and description are required'
+        "Name and description are required"
       );
     }
 
+    let thumbnailUrl: string | undefined;
+    let coverImageUrl: string | undefined;
+
+    if (req.files && typeof req.files === "object") {
+      const files = req.files as { [fieldname: string]: Express.Multer.File[] };
+
+      if (files.thumbnail && files.thumbnail[0]) {
+        thumbnailUrl = await S3Service.uploadImage(
+          files.thumbnail[0],
+          "community/thumbnails"
+        ); 
+      }
+
+      if (files.coverImage && files.coverImage[0]) {
+        coverImageUrl = await S3Service.uploadImage(
+          files.coverImage[0],
+          "community/covers"
+        );
+      }
+    } 
     const community = await prisma.community.create({
       data: {
-        name,
+        name, 
         description,
         thumbnailUrl,
         coverImageUrl,
-        category: category || 'other',
+        category: category || "other",
         isPublic: isPublic !== undefined ? isPublic : true,
         creatorId: req.user.id,
-        memberCount: 1 // Creator is automatically a member
+        memberCount: 1,
       },
       include: {
         creator: {
@@ -41,35 +61,34 @@ export const createCommunity = async (req: Request, res: Response) => {
             fullName: true,
             email: true,
             avatarUrl: true,
-            role: true
-          }
-        }
-      }
+            role: true,
+          },
+        },
+      },
     });
 
-    // Automatically add creator as admin member
     await prisma.communityMember.create({
       data: {
         communityId: community.id,
         userId: req.user.id,
-        role: 'admin'
-      }
+        role: "admin",
+      },
     });
 
     return sendResponse(
       res,
       HTTP_STATUS.CREATED,
-      'Community created successfully',
+      "Community created successfully",
       community
     );
-  } catch (error) {
-    console.error('Error creating community:', error);
+  } catch (error: any) {
+    console.error("Error creating community:", error);
     return sendResponse(
       res,
-      HTTP_STATUS.BAD_REQUEST,
-      'Unable to create community',
+      HTTP_STATUS.INTERNAL_SERVER,
+      "Unable to create community",
       null,
-      error instanceof Error ? error.message : 'Unknown error'
+      error instanceof Error ? error.message : "Unknown error"
     );
   }
 };
