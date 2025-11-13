@@ -3,13 +3,11 @@ import prisma from '../config/database';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { IUser, JwtTokenPayload } from '../interfaces/user.interface';
+import { JwtTokenPayload } from '../interfaces/user.interface';
 import otpService from '../services/otpService';
 import * as mailgunService from '../services/mailGunServices';
 import googleAuthService from '../services/googleAuthService';
-import { detectPlatform, isPlatformSupported } from '../utils/platformDetection';
 import FacebookAuthService from "../services/FaceBookAuthService";
-// Send OTP to email for verification before signup
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET;
@@ -183,12 +181,11 @@ export const signup = async (req: Request, res: Response) => {
     // Create user
     const user = await prisma.user.create({
       data: {
-        fullName: userData.fullName, // Required field
-        email: email, // Using the destructured email
+        fullName: userData.fullName,
+        email: email,
         password: hashedPassword,
-        termsAccepted: userData.termsAccepted || false, // Default to false if undefined
-        loginMethod: "email", // Since this is email signup
-        // Optional fields - omit if undefined
+        termsAccepted: userData.termsAccepted || false,
+        loginMethod: "email",
         ...(userData.googleId && { googleId: userData.googleId }),
         ...(userData.facebookId && { facebookId: userData.facebookId }),
         ...(userData.instagramId && { instagramId: userData.instagramId }),
@@ -201,6 +198,28 @@ export const signup = async (req: Request, res: Response) => {
         bioCompleted: userData.bioCompleted || false
       },
     });
+
+    // Auto-join default community if user is pilot
+    if (user.role === 'pilot') {
+      const defaultCommunity = await prisma.community.findFirst({
+        where: { isDefaultCommunity: true }
+      });
+
+      if (defaultCommunity) {
+        await prisma.communityMember.create({
+          data: {
+            communityId: defaultCommunity.id,
+            userId: user.id,
+            role: 'member'
+          }
+        });
+
+        await prisma.community.update({
+          where: { id: defaultCommunity.id },
+          data: { memberCount: { increment: 1 } }
+        });
+      }
+    }
 
     // Delete the OTP after successful signup
     await otpService.deleteOtp(email);
@@ -389,6 +408,28 @@ export const googleLogin = async (req: Request, res: Response) => {
           role: role
         },
       });
+
+      // Auto-join default community if user is pilot
+      if (role === 'pilot') {
+        const defaultCommunity = await prisma.community.findFirst({
+          where: { isDefaultCommunity: true }
+        });
+
+        if (defaultCommunity) {
+          await prisma.communityMember.create({
+            data: {
+              communityId: defaultCommunity.id,
+              userId: user.id,
+              role: 'member'
+            }
+          });
+
+          await prisma.community.update({
+            where: { id: defaultCommunity.id },
+            data: { memberCount: { increment: 1 } }
+          });
+        }
+      }
     }
     const tokens = await generateTokens(user);
     // Remove password from response
@@ -442,6 +483,28 @@ export const facebookLogin = async (req: Request, res: Response) => {
           termsAccepted: true
         }
       });
+
+      // Auto-join default community if user is pilot
+      if (role === 'pilot') {
+        const defaultCommunity = await prisma.community.findFirst({
+          where: { isDefaultCommunity: true }
+        });
+
+        if (defaultCommunity) {
+          await prisma.communityMember.create({
+            data: {
+              communityId: defaultCommunity.id,
+              userId: user.id,
+              role: 'member'
+            }
+          });
+
+          await prisma.community.update({
+            where: { id: defaultCommunity.id },
+            data: { memberCount: { increment: 1 } }
+          });
+        }
+      }
     }
 
     // Generate app JWT

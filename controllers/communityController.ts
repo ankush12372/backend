@@ -2,6 +2,100 @@ import { Request, Response } from 'express';
 import prisma from '../config/database';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
 import S3Service from "../services/S3Service";
+
+// Get default admin community with navigation structure
+export const getDefaultCommunity = async (req: Request, res: Response) => {
+  try {
+    const defaultCommunity = await prisma.community.findFirst({
+      where: { isDefaultCommunity: true },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        thumbnailUrl: true,
+        coverImageUrl: true,
+        isDefaultCommunity: true,
+        memberCount: true,
+        createdAt: true,
+        creator: {
+          select: {
+            id: true,
+            fullName: true,
+            avatarUrl: true,
+            role: true
+          }
+        },
+        categories: {
+          where: { isActive: true },
+          orderBy: { order: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            icon: true,
+            order: true
+          }
+        },
+        _count: {
+          select: {
+            members: true,
+            posts: true
+          }
+        }
+      }
+    });
+
+    if (!defaultCommunity) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'Default community not found'
+      );
+    }
+
+    // Static navigation structure for admin community
+    const navigation = {
+      subCategories: [
+        { name: 'discussions', label: 'Discussions' },
+        { name: 'lessons', label: 'Lessons' },
+        { name: 'calendar', label: 'Calendar' },
+        { name: 'members', label: 'Members' },
+        { name: 'leaderboard', label: 'Leaderboard' },
+        { name: 'events', label: 'Events' },
+        { name: 'rewards', label: 'Rewards' }
+      ],
+      postTypes: [
+        { name: 'all', label: 'All' },
+        { name: 'channel', label: 'Channels' },
+        { name: 'poll', label: 'Polls' },
+        { name: 'event', label: 'Event' },
+        { name: 'podcast', label: 'Podcast' },
+        { name: 'session', label: '1-1 Session' },
+        { name: 'webinar', label: 'Webinar' }
+      ]
+    };
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Default community retrieved successfully',
+      {
+        ...defaultCommunity,
+        navigation
+      }
+    );
+  } catch (error) {
+    console.error('Error fetching default community:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to fetch default community',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
 // Create a new community
 export const createCommunity = async (req: Request, res: Response) => {
   try {
@@ -13,7 +107,7 @@ export const createCommunity = async (req: Request, res: Response) => {
       );
     }
 
-    const { name, description, category, isPublic } = req.body;
+    const { name, description, isPublic } = req.body;
 
     if (!name || !description) {
       return sendResponse(
@@ -42,24 +136,32 @@ export const createCommunity = async (req: Request, res: Response) => {
           "community/covers"
         );
       }
-    } 
+    }
+    
     const community = await prisma.community.create({
       data: {
         name, 
         description,
         thumbnailUrl,
         coverImageUrl,
-        category: category || "other",
         isPublic: isPublic !== undefined ? isPublic : true,
         creatorId: req.user.id,
         memberCount: 1,
       },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        thumbnailUrl: true,
+        coverImageUrl: true,
+        isPublic: true,
+        isDefaultCommunity: true,
+        memberCount: true,
+        createdAt: true,
         creator: {
           select: {
             id: true,
             fullName: true,
-            email: true,
             avatarUrl: true,
             role: true,
           },
@@ -93,20 +195,16 @@ export const createCommunity = async (req: Request, res: Response) => {
   }
 };
 
-// Get all communities (with optional category filter)
+// Get all communities (with optional search filter)
 export const getCommunities = async (req: Request, res: Response) => {
   try {
-    const { category, search, page = '1', limit = '10' } = req.query;
+    const { search, page = '1', limit = '10' } = req.query;
 
     const pageNum = parseInt(page as string);
     const limitNum = parseInt(limit as string);
     const skip = (pageNum - 1) * limitNum;
 
     const where: any = {};
-
-    if (category && category !== 'all') {
-      where.category = category;
-    }
 
     if (search) {
       where.OR = [
@@ -174,7 +272,16 @@ export const getCommunityById = async (req: Request, res: Response) => {
 
     const community = await prisma.community.findUnique({
       where: { id },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        thumbnailUrl: true,
+        coverImageUrl: true,
+        isDefaultCommunity: true,
+        isPublic: true,
+        memberCount: true,
+        createdAt: true,
         creator: {
           select: {
             id: true,
@@ -183,6 +290,17 @@ export const getCommunityById = async (req: Request, res: Response) => {
             avatarUrl: true,
             role: true,
             bioText: true
+          }
+        },
+        categories: {
+          where: { isActive: true },
+          orderBy: { order: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            icon: true,
+            order: true
           }
         },
         _count: {
@@ -216,13 +334,59 @@ export const getCommunityById = async (req: Request, res: Response) => {
       });
     }
 
+    // Navigation structure based on community type
+    const navigation = community.isDefaultCommunity
+      ? {
+          // Admin community has categories at top level
+          subCategories: [
+            { name: 'discussions', label: 'Discussions' },
+            { name: 'lessons', label: 'Lessons' },
+            { name: 'calendar', label: 'Calendar' },
+            { name: 'members', label: 'Members' },
+            { name: 'leaderboard', label: 'Leaderboard' },
+            { name: 'events', label: 'Events' },
+            { name: 'rewards', label: 'Rewards' }
+          ],
+          postTypes: [
+            { name: 'all', label: 'All' },
+            { name: 'channel', label: 'Channels' },
+            { name: 'poll', label: 'Polls' },
+            { name: 'event', label: 'Event' },
+            { name: 'podcast', label: 'Podcast' },
+            { name: 'session', label: '1-1 Session' },
+            { name: 'webinar', label: 'Webinar' }
+          ]
+        }
+      : {
+          // User-created community structure
+          subCategories: [
+            { name: 'discussions', label: 'Discussions' },
+            { name: 'lessons', label: 'Lessons' },
+            { name: 'calendar', label: 'Calendar' },
+            { name: 'members', label: 'Members' },
+            { name: 'leaderboard', label: 'Leaderboard' },
+            { name: 'events', label: 'Events' },
+            { name: 'rewards', label: 'Rewards' }
+          ],
+          postTypes: [
+            { name: 'all', label: 'All' },
+            { name: 'channel', label: 'Channels' },
+            { name: 'poll', label: 'Polls' },
+            { name: 'event', label: 'Event' },
+            { name: 'podcast', label: 'Podcast' },
+            { name: 'video', label: 'Video' },
+            { name: 'webinar', label: 'Webinar' }
+          ]
+        };
+
     return sendResponse(
       res,
       HTTP_STATUS.OK,
       'Community retrieved successfully',
       {
         ...community,
-        userMembership
+        userMembership,
+        navigation
       }
     );
   } catch (error) {
@@ -249,7 +413,7 @@ export const updateCommunity = async (req: Request, res: Response) => {
     }
 
     const { id } = req.params;
-    const { name, description, thumbnailUrl, coverImageUrl, category, isPublic } = req.body;
+    const { name, description, thumbnailUrl, coverImageUrl, isPublic } = req.body;
 
     // Check if user is admin of the community
     const membership = await prisma.communityMember.findUnique({
@@ -274,7 +438,6 @@ export const updateCommunity = async (req: Request, res: Response) => {
     if (description) updateData.description = description;
     if (thumbnailUrl !== undefined) updateData.thumbnailUrl = thumbnailUrl;
     if (coverImageUrl !== undefined) updateData.coverImageUrl = coverImageUrl;
-    if (category) updateData.category = category;
     if (isPublic !== undefined) updateData.isPublic = isPublic;
 
     const community = await prisma.community.update({

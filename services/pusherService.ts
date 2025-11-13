@@ -1,0 +1,69 @@
+import Pusher from 'pusher';
+
+// Initialize Pusher
+const pusher = new Pusher({
+  appId: process.env.PUSHER_APP_ID || '',
+  key: process.env.PUSHER_KEY || '',
+  secret: process.env.PUSHER_SECRET || '',
+  cluster: process.env.PUSHER_CLUSTER || 'ap2',
+  useTLS: true
+});
+
+// Event types for Pusher
+export enum PusherEvent {
+  POST_CREATED = 'post-created',
+  POST_UPDATED = 'post-updated',
+  POST_DELETED = 'post-deleted',
+  POST_LIKED = 'post-liked',
+  POST_UNLIKED = 'post-unliked',
+  COMMENT_CREATED = 'comment-created',
+  COMMENT_DELETED = 'comment-deleted',
+  COMMENT_LIKED = 'comment-liked',
+  COMMENT_UNLIKED = 'comment-unliked',
+  USER_JOINED = 'user-joined',
+  USER_LEFT = 'user-left'
+}
+
+// Trigger a Pusher event
+export const triggerPusherEvent = async (
+  channel: string,
+  event: PusherEvent,
+  data: any
+) => {
+  try {
+    await pusher.trigger(channel, event, data);
+    console.log(`Pusher event triggered: ${event} on channel: ${channel}`);
+  } catch (error) {
+    console.error('Error triggering Pusher event:', error);
+  }
+};
+
+// Trigger multiple Pusher events at once
+export const triggerPusherBatch = async (
+  batch: Array<{ channel: string; event: PusherEvent; data: any }>
+) => {
+  try {
+    await pusher.triggerBatch(batch.map(item => ({
+      channel: item.channel,
+      name: item.event,
+      data: item.data
+    })));
+    console.log(`Pusher batch events triggered: ${batch.length} events`);
+  } catch (error) {
+    console.error('Error triggering Pusher batch events:', error);
+  }
+};
+
+// Channel naming conventions
+export const getPostChannel = (communityId: string, categoryId?: string) => {
+  if (categoryId) {
+    return `community-${communityId}-category-${categoryId}`;
+  }
+  return `community-${communityId}`;
+};
+
+export const getPostDetailChannel = (postId: string) => {
+  return `post-${postId}`;
+};
+
+export default pusher;
