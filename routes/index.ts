@@ -6,6 +6,7 @@ import communityRoutes from './communityRoutes';
 import postRoutes from './postRoutes';
 import sessionRoutes from './sessionRoutes';
 import eventRoutes from './eventRoutes';
+import lessionRoutes from './lessionRoutes';
 
 const app = express();
 
@@ -16,6 +17,7 @@ app.use('/communities', communityRoutes);
 app.use('/posts', postRoutes);
 app.use('/sessions', sessionRoutes);
 app.use('/events', eventRoutes);
+app.use('/lessions',lessionRoutes);
 
 export default app;
 
