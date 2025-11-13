@@ -3,7 +3,8 @@ import prisma from '../config/database';
 import { IUser } from '../interfaces/user.interface';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
 import bcrypt from 'bcryptjs';
-
+import googleAuthService from '../services/googleAuthService';
+import FaceBookAuthService from '../services/FaceBookAuthService';
 export const updateProfile = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user.id) {
@@ -138,5 +139,83 @@ export const updateProfile = async (req: Request, res: Response) => {
       null,
       error instanceof Error ? error.message : "Unknown error"
     );
+  }
+};
+
+//user exist 
+export const userExist = async (req: Request, res: Response) => {
+  try {
+    const { loginMethod, token } = req.body;
+
+    if (!loginMethod || !token) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.VALIDATION_ERROR,
+        "Login method and token are required"
+      );
+    }
+
+    let email: string | undefined;
+
+    switch (loginMethod.toLowerCase()) {
+      case "google":
+        const googleUser = await googleAuthService.verifyGoogleToken(token);
+        email = googleUser.email;
+        break;
+
+      case "facebook":
+        const fbUser = await FaceBookAuthService.verifyFacebookToken(token);
+        email = fbUser.email;
+        break;
+
+      case "instagram":
+        return sendResponse(
+          res,
+          HTTP_STATUS.BAD_REQUEST,
+          "Instagram login not implemented yet",
+          { exist: false }
+        );
+
+      default:
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Invalid login method", {
+          exist: false,
+        });
+    }
+
+    if (!email) {
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Unable to fetch email from token", {
+        exist: false,
+      });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (user) {
+      const isSameMethod = user.loginMethod === loginMethod.toLowerCase();
+
+      if (isSameMethod) {
+        return sendResponse(res, HTTP_STATUS.OK, "User exists", {
+          exist: true,
+          sameMethod: true,
+        });
+      }
+
+      return sendResponse(res, HTTP_STATUS.OK, "User exists with a different login method", {
+        exist: true,
+        sameMethod: false,
+        existingMethod: user.loginMethod,
+      });
+    }
+
+    return sendResponse(res, HTTP_STATUS.OK, "User does not exist", {
+      exist: false,
+    });
+  } catch (error: any) {
+    return sendResponse(res, HTTP_STATUS.INTERNAL_SERVER, "Something went wrong", {
+      exist: false,
+      error: error.message,
+    });
   }
 };
