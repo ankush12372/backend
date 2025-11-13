@@ -16,6 +16,9 @@ export enum PusherEvent {
   POST_DELETED = 'post-deleted',
   POST_LIKED = 'post-liked',
   POST_UNLIKED = 'post-unliked',
+  POST_SAVED = 'post-saved',
+  POST_UNSAVED = 'post-unsaved',
+  POST_SHARED = 'post-shared',
   COMMENT_CREATED = 'comment-created',
   COMMENT_DELETED = 'comment-deleted',
   COMMENT_LIKED = 'comment-liked',
@@ -56,9 +59,8 @@ export const triggerPusherBatch = async (
 
 // Channel naming conventions
 export const getPostChannel = (communityId: string, categoryId?: string) => {
-  if (categoryId) {
-    return `community-${communityId}-category-${categoryId}`;
-  }
+  // Always use community channel for simplicity
+  // Frontend subscribes once and gets all updates
   return `community-${communityId}`;
 };
 
