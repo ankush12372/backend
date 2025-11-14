@@ -15,11 +15,13 @@ import {
   toggleCommentLike
 } from '../controllers/postController';
 import { authenticateToken, optionalAuthenticateToken } from '../middleware/auth';
+import multer from 'multer';
 
 const router = express.Router();
+const upload = multer();
 
 // Post routes
-router.post('/', authenticateToken, createPost);
+router.post('/', authenticateToken, upload.single('image'), createPost);
 router.get('/community/:communityId', optionalAuthenticateToken, getCommunityPosts);
 router.get('/saved', authenticateToken, getSavedPosts);
 router.get('/:id', optionalAuthenticateToken, getPostById);
