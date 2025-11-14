@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../config/database';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
 import { triggerPusherEvent, PusherEvent, getPostChannel } from '../services/pusherService';
+import S3Service from "../services/S3Service";
 
 // Create a post
 export const createPost = async (req: Request, res: Response) => {
@@ -14,7 +15,7 @@ export const createPost = async (req: Request, res: Response) => {
       );
     }
 
-    const { content, communityId, categoryId, type, subCategory, imageUrls, videoUrl } = req.body;
+    const { content, communityId, categoryId, type, subCategory, videoUrl } = req.body;
 
     if (!content || !communityId) {
       return sendResponse(
@@ -42,6 +43,15 @@ export const createPost = async (req: Request, res: Response) => {
       );
     }
 
+    // Handle image upload
+    let imageUrl: string | undefined;
+    if (req.file) {
+      imageUrl = await S3Service.uploadFile(
+        req.file,
+        "posts/images"
+      );
+    }
+
     const post = await prisma.post.create({
       data: {
         content,
@@ -50,7 +60,7 @@ export const createPost = async (req: Request, res: Response) => {
         authorId: req.user.id,
         type: type || 'discussion',
         subCategory: subCategory || 'discussions',
-        imageUrls,
+        imageUrls: imageUrl ? [imageUrl] : "",
         videoUrl
       },
       include: {
