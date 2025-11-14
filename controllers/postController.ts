@@ -117,15 +117,15 @@ export const getCommunityPosts = async (req: Request, res: Response) => {
     const skip = (pageNum - 1) * limitNum;
 
     const where: any = { communityId };
-    
+
     if (type && type !== 'all') {
       where.type = type;
     }
-    
+
     if (categoryId) {
       where.categoryId = categoryId;
     }
-    
+
     if (subCategory) {
       where.subCategory = subCategory;
     }
@@ -188,7 +188,7 @@ export const getCommunityPosts = async (req: Request, res: Response) => {
               }
             })
           ]);
-          
+
           return {
             ...post,
             isLikedByUser: !!userLike,
