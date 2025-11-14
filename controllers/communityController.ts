@@ -124,14 +124,14 @@ export const createCommunity = async (req: Request, res: Response) => {
       const files = req.files as { [fieldname: string]: Express.Multer.File[] };
 
       if (files.thumbnail && files.thumbnail[0]) {
-        thumbnailUrl = await S3Service.uploadImage(
+        thumbnailUrl = await S3Service.uploadFile(
           files.thumbnail[0],
           "community/thumbnails"
         ); 
       }
 
       if (files.coverImage && files.coverImage[0]) {
-        coverImageUrl = await S3Service.uploadImage(
+        coverImageUrl = await S3Service.uploadFile(
           files.coverImage[0],
           "community/covers"
         );

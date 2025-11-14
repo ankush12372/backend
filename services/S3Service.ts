@@ -5,13 +5,23 @@ class S3Service {
     private bucketName: string;
 
     constructor() {
-        this.s3 = new S3Client({
-            region: process.env.AWS_REGION,
-        });
+        const region = process.env.AWS_REGION;
         this.bucketName = process.env.AWS_S3_BUCKET || "";
+
+        // Use credentials 
+        const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
+        const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;
+
+        this.s3 = new S3Client({
+            region,
+            credentials:
+                accessKeyId && secretAccessKey
+                    ? { accessKeyId, secretAccessKey }
+                    : undefined,
+        });
     }
 
-    async uploadImage(file: Express.Multer.File, folder = "uploads"): Promise<string> {
+    async uploadFile(file: Express.Multer.File, folder = "uploads"): Promise<string> {
         if (!file) throw new Error("No file provided");
 
         const timestamp = Date.now();
