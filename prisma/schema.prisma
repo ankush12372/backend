@@ -40,6 +40,8 @@ model User {
   comments             Comment[]         @relation("CommentAuthor")
   postLikes            PostLike[]        @relation("PostLikes")
   commentLikes         CommentLike[]     @relation("CommentLikes")
+  savedPosts           SavedPost[]       @relation("SavedPosts")
+  postShares           PostShare[]       @relation("PostShares")
   organizedEvents      Event[]           @relation("EventOrganizer")
   eventAttendances     EventAttendee[]   @relation("EventAttendees")
   pilotSessions        PilotSession[]    @relation("PilotSessions")
@@ -156,12 +158,16 @@ model Post {
   videoUrl     String?            @map("video_url") @db.VarChar(500)
   likeCount    Int                @default(0) @map("like_count")
   commentCount Int                @default(0) @map("comment_count")
+  shareCount   Int                @default(0) @map("share_count")
+  saveCount    Int                @default(0) @map("save_count")
   isPinned     Boolean            @default(false) @map("is_pinned")
   createdAt    DateTime           @default(now()) @map("created_at")
   updatedAt    DateTime           @updatedAt @map("updated_at")
 
   comments Comment[]
   likes    PostLike[]
+  savedBy  SavedPost[]
+  shares   PostShare[]
 
   @@index([communityId])
   @@index([categoryId])
@@ -169,6 +175,32 @@ model Post {
   @@index([type])
   @@index([createdAt])
   @@map("posts")
+}
+
+model SavedPost {
+  id        String   @id @default(uuid())
+  postId    String   @map("post_id")
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id")
+  user      User     @relation("SavedPosts", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([postId, userId])
+  @@index([userId])
+  @@map("saved_posts")
+}
+
+model PostShare {
+  id        String   @id @default(uuid())
+  postId    String   @map("post_id")
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id")
+  user      User     @relation("PostShares", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([postId])
+  @@index([userId])
+  @@map("post_shares")
 }
 
 model Comment {

@@ -110,15 +110,24 @@ export const createPost = async (req: Request, res: Response) => {
 export const getCommunityPosts = async (req: Request, res: Response) => {
   try {
     const { communityId } = req.params;
-    const { page = '1', limit = '10', type } = req.query;
+    const { page = '1', limit = '10', type, categoryId, subCategory } = req.query;
 
     const pageNum = parseInt(page as string);
     const limitNum = parseInt(limit as string);
     const skip = (pageNum - 1) * limitNum;
 
     const where: any = { communityId };
+    
     if (type && type !== 'all') {
       where.type = type;
+    }
+    
+    if (categoryId) {
+      where.categoryId = categoryId;
+    }
+    
+    if (subCategory) {
+      where.subCategory = subCategory;
     }
 
     const [posts, total] = await Promise.all([
@@ -139,10 +148,17 @@ export const getCommunityPosts = async (req: Request, res: Response) => {
               role: true
             }
           },
-          _count: {
+          community: {
             select: {
-              comments: true,
-              likes: true
+              id: true,
+              name: true
+            }
+          },
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true
             }
           }
         }
@@ -150,21 +166,33 @@ export const getCommunityPosts = async (req: Request, res: Response) => {
       prisma.post.count({ where })
     ]);
 
-    // Check if current user has liked each post
+    // Check if current user has liked/saved each post
     if (req.user?.id) {
-      const postsWithLikeStatus = await Promise.all(
+      const postsWithUserStatus = await Promise.all(
         posts.map(async (post) => {
-          const userLike = await prisma.postLike.findUnique({
-            where: {
-              postId_userId: {
-                postId: post.id,
-                userId: req.user!.id
+          const [userLike, userSave] = await Promise.all([
+            prisma.postLike.findUnique({
+              where: {
+                postId_userId: {
+                  postId: post.id,
+                  userId: req.user!.id
+                }
               }
-            }
-          });
+            }),
+            prisma.savedPost.findUnique({
+              where: {
+                postId_userId: {
+                  postId: post.id,
+                  userId: req.user!.id
+                }
+              }
+            })
+          ]);
+          
           return {
             ...post,
-            isLikedByUser: !!userLike
+            isLikedByUser: !!userLike,
+            isSavedByUser: !!userSave
           };
         })
       );
@@ -174,7 +202,7 @@ export const getCommunityPosts = async (req: Request, res: Response) => {
         HTTP_STATUS.OK,
         'Posts retrieved successfully',
         {
-          posts: postsWithLikeStatus,
+          posts: postsWithUserStatus,
           pagination: {
             total,
             page: pageNum,
@@ -233,12 +261,6 @@ export const getPostById = async (req: Request, res: Response) => {
             id: true,
             name: true
           }
-        },
-        _count: {
-          select: {
-            comments: true,
-            likes: true
-          }
         }
       }
     });
@@ -253,16 +275,28 @@ export const getPostById = async (req: Request, res: Response) => {
 
     // Check if current user has liked the post
     let isLikedByUser = false;
+    let isSavedByUser = false;
     if (req.user?.id) {
-      const userLike = await prisma.postLike.findUnique({
-        where: {
-          postId_userId: {
-            postId: id,
-            userId: req.user.id
+      const [userLike, userSave] = await Promise.all([
+        prisma.postLike.findUnique({
+          where: {
+            postId_userId: {
+              postId: id,
+              userId: req.user.id
+            }
           }
-        }
-      });
+        }),
+        prisma.savedPost.findUnique({
+          where: {
+            postId_userId: {
+              postId: id,
+              userId: req.user.id
+            }
+          }
+        })
+      ]);
       isLikedByUser = !!userLike;
+      isSavedByUser = !!userSave;
     }
 
     return sendResponse(
@@ -271,7 +305,8 @@ export const getPostById = async (req: Request, res: Response) => {
       'Post retrieved successfully',
       {
         ...post,
-        isLikedByUser
+        isLikedByUser,
+        isSavedByUser
       }
     );
   } catch (error) {
@@ -336,9 +371,32 @@ export const updatePost = async (req: Request, res: Response) => {
             fullName: true,
             avatarUrl: true
           }
+        },
+        community: {
+          select: {
+            id: true,
+            name: true
+          }
+        },
+        category: {
+          select: {
+            id: true,
+            name: true,
+            slug: true
+          }
         }
       }
     });
+
+    // Trigger Pusher event for real-time update
+    await triggerPusherEvent(
+      getPostChannel(updatedPost.communityId, updatedPost.categoryId || undefined),
+      PusherEvent.POST_UPDATED,
+      {
+        post: updatedPost,
+        timestamp: new Date().toISOString()
+      }
+    );
 
     return sendResponse(
       res,
@@ -409,6 +467,18 @@ export const deletePost = async (req: Request, res: Response) => {
       where: { id }
     });
 
+    // Trigger Pusher event for real-time deletion
+    await triggerPusherEvent(
+      getPostChannel(post.communityId, post.categoryId || undefined),
+      PusherEvent.POST_DELETED,
+      {
+        postId: id,
+        communityId: post.communityId,
+        categoryId: post.categoryId,
+        timestamp: new Date().toISOString()
+      }
+    );
+
     return sendResponse(
       res,
       HTTP_STATUS.OK,
@@ -473,20 +543,33 @@ export const togglePostLike = async (req: Request, res: Response) => {
         }
       });
 
-      await prisma.post.update({
+      const updatedPost = await prisma.post.update({
         where: { id },
         data: {
           likeCount: {
             decrement: 1
           }
-        }
+        },
+        select: { likeCount: true, communityId: true, categoryId: true }
       });
+
+      // Trigger Pusher event for real-time update
+      await triggerPusherEvent(
+        getPostChannel(updatedPost.communityId, updatedPost.categoryId || undefined),
+        PusherEvent.POST_UNLIKED,
+        {
+          postId: id,
+          userId: req.user.id,
+          likeCount: updatedPost.likeCount,
+          timestamp: new Date().toISOString()
+        }
+      );
 
       return sendResponse(
         res,
         HTTP_STATUS.OK,
         'Post unliked successfully',
-        { liked: false }
+        { postId: id, isLikedByUser: false, likeCount: updatedPost.likeCount }
       );
     } else {
       // Like the post
@@ -497,20 +580,33 @@ export const togglePostLike = async (req: Request, res: Response) => {
         }
       });
 
-      await prisma.post.update({
+      const updatedPost = await prisma.post.update({
         where: { id },
         data: {
           likeCount: {
             increment: 1
           }
-        }
+        },
+        select: { likeCount: true, communityId: true, categoryId: true }
       });
+
+      // Trigger Pusher event for real-time update
+      await triggerPusherEvent(
+        getPostChannel(updatedPost.communityId, updatedPost.categoryId || undefined),
+        PusherEvent.POST_LIKED,
+        {
+          postId: id,
+          userId: req.user.id,
+          likeCount: updatedPost.likeCount,
+          timestamp: new Date().toISOString()
+        }
+      );
 
       return sendResponse(
         res,
         HTTP_STATUS.OK,
         'Post liked successfully',
-        { liked: true }
+        { postId: id, isLikedByUser: true, likeCount: updatedPost.likeCount }
       );
     }
   } catch (error) {
@@ -580,14 +676,27 @@ export const createComment = async (req: Request, res: Response) => {
     });
 
     // Increment comment count on post
-    await prisma.post.update({
+    const updatedPost = await prisma.post.update({
       where: { id: postId },
       data: {
         commentCount: {
           increment: 1
         }
-      }
+      },
+      select: { commentCount: true, communityId: true, categoryId: true }
     });
+
+    // Trigger Pusher event for real-time comment
+    await triggerPusherEvent(
+      getPostChannel(updatedPost.communityId, updatedPost.categoryId || undefined),
+      PusherEvent.COMMENT_CREATED,
+      {
+        postId,
+        comment,
+        commentCount: updatedPost.commentCount,
+        timestamp: new Date().toISOString()
+      }
+    );
 
     return sendResponse(
       res,
@@ -738,14 +847,27 @@ export const deleteComment = async (req: Request, res: Response) => {
     });
 
     // Decrement comment count (including replies)
-    await prisma.post.update({
+    const updatedPost = await prisma.post.update({
       where: { id: comment.postId },
       data: {
         commentCount: {
           decrement: 1 + replyCount
         }
-      }
+      },
+      select: { commentCount: true, communityId: true, categoryId: true }
     });
+
+    // Trigger Pusher event for real-time comment deletion
+    await triggerPusherEvent(
+      getPostChannel(updatedPost.communityId, updatedPost.categoryId || undefined),
+      PusherEvent.COMMENT_DELETED,
+      {
+        postId: comment.postId,
+        commentId: id,
+        commentCount: updatedPost.commentCount,
+        timestamp: new Date().toISOString()
+      }
+    );
 
     return sendResponse(
       res,
@@ -808,20 +930,34 @@ export const toggleCommentLike = async (req: Request, res: Response) => {
         }
       });
 
-      await prisma.comment.update({
+      const updatedComment = await prisma.comment.update({
         where: { id },
         data: {
           likeCount: {
             decrement: 1
           }
-        }
+        },
+        select: { likeCount: true, postId: true, post: { select: { communityId: true, categoryId: true } } }
       });
+
+      // Trigger Pusher event for real-time comment unlike
+      await triggerPusherEvent(
+        getPostChannel(updatedComment.post.communityId, updatedComment.post.categoryId || undefined),
+        PusherEvent.COMMENT_UNLIKED,
+        {
+          commentId: id,
+          postId: updatedComment.postId,
+          userId: req.user.id,
+          likeCount: updatedComment.likeCount,
+          timestamp: new Date().toISOString()
+        }
+      );
 
       return sendResponse(
         res,
         HTTP_STATUS.OK,
         'Comment unliked successfully',
-        { liked: false }
+        { liked: false, likeCount: updatedComment.likeCount }
       );
     } else {
       await prisma.commentLike.create({
@@ -831,20 +967,34 @@ export const toggleCommentLike = async (req: Request, res: Response) => {
         }
       });
 
-      await prisma.comment.update({
+      const updatedComment = await prisma.comment.update({
         where: { id },
         data: {
           likeCount: {
             increment: 1
           }
-        }
+        },
+        select: { likeCount: true, postId: true, post: { select: { communityId: true, categoryId: true } } }
       });
+
+      // Trigger Pusher event for real-time comment like
+      await triggerPusherEvent(
+        getPostChannel(updatedComment.post.communityId, updatedComment.post.categoryId || undefined),
+        PusherEvent.COMMENT_LIKED,
+        {
+          commentId: id,
+          postId: updatedComment.postId,
+          userId: req.user.id,
+          likeCount: updatedComment.likeCount,
+          timestamp: new Date().toISOString()
+        }
+      );
 
       return sendResponse(
         res,
         HTTP_STATUS.OK,
         'Comment liked successfully',
-        { liked: true }
+        { liked: true, likeCount: updatedComment.likeCount }
       );
     }
   } catch (error) {
@@ -858,3 +1008,274 @@ export const toggleCommentLike = async (req: Request, res: Response) => {
     );
   }
 };
+
+// Save/Unsave a post
+export const toggleSavePost = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'User not authenticated'
+      );
+    }
+
+    const { id } = req.params;
+
+    const post = await prisma.post.findUnique({
+      where: { id },
+      select: { id: true, communityId: true, categoryId: true }
+    });
+
+    if (!post) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'Post not found'
+      );
+    }
+
+    const existingSave = await prisma.savedPost.findUnique({
+      where: {
+        postId_userId: {
+          postId: id,
+          userId: req.user.id
+        }
+      }
+    });
+
+    if (existingSave) {
+      // Unsave
+      await prisma.savedPost.delete({
+        where: {
+          postId_userId: {
+            postId: id,
+            userId: req.user.id
+          }
+        }
+      });
+
+      const updatedPost = await prisma.post.update({
+        where: { id },
+        data: { saveCount: { decrement: 1 } },
+        select: { saveCount: true }
+      });
+
+      await triggerPusherEvent(
+        getPostChannel(post.communityId, post.categoryId || undefined),
+        PusherEvent.POST_UNSAVED,
+        {
+          postId: id,
+          userId: req.user.id,
+          saveCount: updatedPost.saveCount,
+          timestamp: new Date().toISOString()
+        }
+      );
+
+      return sendResponse(
+        res,
+        HTTP_STATUS.OK,
+        'Post unsaved successfully',
+        { postId: id, isSavedByUser: false, saveCount: updatedPost.saveCount }
+      );
+    } else {
+      // Save
+      await prisma.savedPost.create({
+        data: {
+          postId: id,
+          userId: req.user.id
+        }
+      });
+
+      const updatedPost = await prisma.post.update({
+        where: { id },
+        data: { saveCount: { increment: 1 } },
+        select: { saveCount: true }
+      });
+
+      await triggerPusherEvent(
+        getPostChannel(post.communityId, post.categoryId || undefined),
+        PusherEvent.POST_SAVED,
+        {
+          postId: id,
+          userId: req.user.id,
+          saveCount: updatedPost.saveCount,
+          timestamp: new Date().toISOString()
+        }
+      );
+
+      return sendResponse(
+        res,
+        HTTP_STATUS.OK,
+        'Post saved successfully',
+        { postId: id, isSavedByUser: true, saveCount: updatedPost.saveCount }
+      );
+    }
+  } catch (error) {
+    console.error('Error toggling save post:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to save/unsave post',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Share a post
+export const sharePost = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'User not authenticated'
+      );
+    }
+
+    const { id } = req.params;
+
+    const post = await prisma.post.findUnique({
+      where: { id },
+      select: { id: true, communityId: true, categoryId: true }
+    });
+
+    if (!post) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        'Post not found'
+      );
+    }
+
+    // Record the share
+    await prisma.postShare.create({
+      data: {
+        postId: id,
+        userId: req.user.id
+      }
+    });
+
+    // Increment share count
+    const updatedPost = await prisma.post.update({
+      where: { id },
+      data: { shareCount: { increment: 1 } },
+      select: { shareCount: true }
+    });
+
+    await triggerPusherEvent(
+      getPostChannel(post.communityId, post.categoryId || undefined),
+      PusherEvent.POST_SHARED,
+      {
+        postId: id,
+        userId: req.user.id,
+        shareCount: updatedPost.shareCount,
+        timestamp: new Date().toISOString()
+      }
+    );
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Post shared successfully',
+      { shareCount: updatedPost.shareCount }
+    );
+  } catch (error) {
+    console.error('Error sharing post:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to share post',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+// Get saved posts for current user
+export const getSavedPosts = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'User not authenticated'
+      );
+    }
+
+    const { page = '1', limit = '10' } = req.query;
+
+    const pageNum = parseInt(page as string);
+    const limitNum = parseInt(limit as string);
+    const skip = (pageNum - 1) * limitNum;
+
+    const [savedPosts, total] = await Promise.all([
+      prisma.savedPost.findMany({
+        where: { userId: req.user.id },
+        skip,
+        take: limitNum,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          post: {
+            include: {
+              author: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  avatarUrl: true,
+                  role: true
+                }
+              },
+              community: {
+                select: {
+                  id: true,
+                  name: true
+                }
+              },
+              category: {
+                select: {
+                  id: true,
+                  name: true,
+                  slug: true
+                }
+              },
+              _count: {
+                select: {
+                  comments: true,
+                  likes: true
+                }
+              }
+            }
+          }
+        }
+      }),
+      prisma.savedPost.count({ where: { userId: req.user.id } })
+    ]);
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Saved posts retrieved successfully',
+      {
+        posts: savedPosts.map(sp => ({ ...sp.post, savedAt: sp.createdAt })),
+        pagination: {
+          total,
+          page: pageNum,
+          limit: limitNum,
+          totalPages: Math.ceil(total / limitNum)
+        }
+      }
+    );
+  } catch (error) {
+    console.error('Error fetching saved posts:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to fetch saved posts',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
