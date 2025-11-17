@@ -1,6 +1,6 @@
 import express from 'express';
 import { authenticateToken } from '../middleware/auth';
-import { createLesson, getLessonById, getLessons } from '../controllers/pilotControllers/lessonController';
+import { createLesson, deleteLesson, getLessonById, getLessons } from '../controllers/pilotControllers/lessonController';
 import { createUploadUrl } from '../controllers/fileUploadController';
 import multer from 'multer';
 const router = express.Router();
@@ -12,4 +12,5 @@ router.get('/:id', authenticateToken, getLessonById);
 router.post('/upload/file', authenticateToken, upload.fields([
     { name: "file", maxCount: 1 },
 ]), createUploadUrl);
+router.delete('/delete/:id', authenticateToken, deleteLesson);
 export default router;
