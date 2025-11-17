@@ -21,13 +21,15 @@ class S3Service {
         });
     }
 
-    // ✔ Supports large files with streaming
-    async uploadFile(file: Express.Multer.File, folder = "uploads"): Promise<string> {
+    async uploadFile(
+        file: Express.Multer.File,
+        folder = "uploads"
+    ): Promise<string> {
         if (!file) throw new Error("No file provided");
 
         const timestamp = Date.now();
-        const sanitizedFileName = file.originalname.replace(/\s+/g, "_");
-        const key = `${folder}/${timestamp}-${sanitizedFileName}`;
+        const sanitizedName = file.originalname.replace(/\s+/g, "_");
+        const key = `${folder}/${timestamp}-${sanitizedName}`;
 
         const upload = new Upload({
             client: this.s3,
@@ -37,6 +39,18 @@ class S3Service {
                 Body: file.buffer,
                 ContentType: file.mimetype,
             },
+            partSize: 5 * 1024 * 1024, 
+            queueSize: 5, 
+        });
+
+        upload.on("httpUploadProgress", (progress) => {
+            if (progress.loaded && progress.total) {
+                console.log(
+                    `Upload Progress: ${Math.round(
+                        (progress.loaded / progress.total) * 100
+                    )}%`
+                );
+            }
         });
 
         await upload.done();
