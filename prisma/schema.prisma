@@ -264,6 +264,7 @@ model Event {
   startTime   String    @map("start_time") @db.VarChar(10) // e.g., "3:00 pm"
   endTime     String    @map("end_time") @db.VarChar(10) // e.g., "12:00 pm"
   location    String?   @db.VarChar(300)
+  planType    String    @map("plan_type")
   meetingUrl  String?   @map("meeting_url") @db.VarChar(500)
   imageUrl    String?   @map("image_url") @db.VarChar(500)
   isOnline    Boolean   @default(false) @map("is_online")
