@@ -22,6 +22,7 @@ export const createEvent = async (req: Request, res: Response) => {
       endTime,
       location,
       meetingUrl,
+      planType,
       imageUrl,
       isOnline
     } = req.body;
@@ -63,6 +64,7 @@ export const createEvent = async (req: Request, res: Response) => {
         endTime,
         location,
         meetingUrl,
+        planType,
         imageUrl,
         isOnline: isOnline || false
       },
@@ -267,6 +269,7 @@ export const updateEvent = async (req: Request, res: Response) => {
       endTime,
       location,
       meetingUrl,
+      planType,
       imageUrl,
       isOnline
     } = req.body;
@@ -314,7 +317,7 @@ export const updateEvent = async (req: Request, res: Response) => {
     if (meetingUrl !== undefined) updateData.meetingUrl = meetingUrl;
     if (imageUrl !== undefined) updateData.imageUrl = imageUrl;
     if (isOnline !== undefined) updateData.isOnline = isOnline;
-
+    if (planType) updateData.planType = planType;
     const updatedEvent = await prisma.event.update({
       where: { id },
       data: updateData,
