@@ -147,7 +147,7 @@ export const createCommunity = async (req: Request, res: Response) => {
         creatorId: req.user.id,
         memberCount: memberIds.length + 1,
       },
-      select: {
+      select: { 
         id: true,
         name: true,
         description: true,
