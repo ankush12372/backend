@@ -100,21 +100,25 @@ export const getDefaultCommunity = async (req: Request, res: Response) => {
 export const createCommunity = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user.id) {
-      return sendResponse(
-        res,
-        HTTP_STATUS.UNAUTHORIZED,
-        "User not authenticated"
-      );
+      return sendResponse(res, HTTP_STATUS.UNAUTHORIZED, "User not authenticated");
     }
 
-    const { name, description, isPublic } = req.body;
+    const { name, description, isPublic, userId } = req.body;
 
     if (!name || !description) {
-      return sendResponse(
-        res,
-        HTTP_STATUS.BAD_REQUEST,
-        "Name and description are required"
-      );
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Name and description are required");
+    }
+
+    // Parse userId to array
+    let memberIds: string[] = [];
+    try {
+      if (typeof userId === "string") {
+        memberIds = JSON.parse(userId);
+      } else if (Array.isArray(userId)) {
+        memberIds = userId;
+      }
+    } catch (error) {
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Invalid userId format. Must be an array.");
     }
 
     let thumbnailUrl: string | undefined;
@@ -123,30 +127,25 @@ export const createCommunity = async (req: Request, res: Response) => {
     if (req.files && typeof req.files === "object") {
       const files = req.files as { [fieldname: string]: Express.Multer.File[] };
 
-      if (files.thumbnail && files.thumbnail[0]) {
-        thumbnailUrl = await S3Service.uploadFile(
-          files.thumbnail[0],
-          "community/thumbnails"
-        ); 
+      if (files.thumbnail?.[0]) {
+        thumbnailUrl = await S3Service.uploadFile(files.thumbnail[0], "community/thumbnails");
       }
 
-      if (files.coverImage && files.coverImage[0]) {
-        coverImageUrl = await S3Service.uploadFile(
-          files.coverImage[0],
-          "community/covers"
-        );
+      if (files.coverImage?.[0]) {
+        coverImageUrl = await S3Service.uploadFile(files.coverImage[0], "community/covers");
       }
     }
-    
+
+    // Create community
     const community = await prisma.community.create({
       data: {
-        name, 
+        name,
         description,
         thumbnailUrl,
         coverImageUrl,
         isPublic: isPublic !== undefined ? isPublic : true,
         creatorId: req.user.id,
-        memberCount: 1,
+        memberCount: memberIds.length + 1,
       },
       select: {
         id: true,
@@ -173,9 +172,30 @@ export const createCommunity = async (req: Request, res: Response) => {
       data: {
         communityId: community.id,
         userId: req.user.id,
-        role: "admin",
+        role: "member",
       },
     });
+
+    // Fetch users from userId 
+    if (memberIds.length > 0) {
+      const users = await prisma.user.findMany({
+        where: { id: { in: memberIds } },
+        select: { id: true } 
+      });
+
+      if (users.length > 0) {
+        const membersToCreate = users.map((user) => ({
+          communityId: community.id,
+          userId: user.id,
+          role: "member",
+        }));
+
+        await prisma.communityMember.createMany({
+          data: membersToCreate as any,
+          skipDuplicates: true,
+        });
+      }
+    }
 
     return sendResponse(
       res,
@@ -183,6 +203,7 @@ export const createCommunity = async (req: Request, res: Response) => {
       "Community created successfully",
       community
     );
+
   } catch (error: any) {
     console.error("Error creating community:", error);
     return sendResponse(
@@ -194,6 +215,7 @@ export const createCommunity = async (req: Request, res: Response) => {
     );
   }
 };
+
 
 // Get all communities (with optional search filter)
 export const getCommunities = async (req: Request, res: Response) => {
@@ -337,47 +359,47 @@ export const getCommunityById = async (req: Request, res: Response) => {
     // Navigation structure based on community type
     const navigation = community.isDefaultCommunity
       ? {
-          // Admin community has categories at top level
-          subCategories: [
-            { name: 'discussions', label: 'Discussions' },
-            { name: 'lessons', label: 'Lessons' },
-            { name: 'calendar', label: 'Calendar' },
-            { name: 'members', label: 'Members' },
-            { name: 'leaderboard', label: 'Leaderboard' },
-            { name: 'events', label: 'Events' },
-            { name: 'rewards', label: 'Rewards' }
-          ],
-          postTypes: [
-            { name: 'all', label: 'All' },
-            { name: 'channel', label: 'Channels' },
-            { name: 'poll', label: 'Polls' },
-            { name: 'event', label: 'Event' },
-            { name: 'podcast', label: 'Podcast' },
-            { name: 'session', label: '1-1 Session' },
-            { name: 'webinar', label: 'Webinar' }
-          ]
-        }
+        // Admin community has categories at top level
+        subCategories: [
+          { name: 'discussions', label: 'Discussions' },
+          { name: 'lessons', label: 'Lessons' },
+          { name: 'calendar', label: 'Calendar' },
+          { name: 'members', label: 'Members' },
+          { name: 'leaderboard', label: 'Leaderboard' },
+          { name: 'events', label: 'Events' },
+          { name: 'rewards', label: 'Rewards' }
+        ],
+        postTypes: [
+          { name: 'all', label: 'All' },
+          { name: 'channel', label: 'Channels' },
+          { name: 'poll', label: 'Polls' },
+          { name: 'event', label: 'Event' },
+          { name: 'podcast', label: 'Podcast' },
+          { name: 'session', label: '1-1 Session' },
+          { name: 'webinar', label: 'Webinar' }
+        ]
+      }
       : {
-          // User-created community structure
-          subCategories: [
-            { name: 'discussions', label: 'Discussions' },
-            { name: 'lessons', label: 'Lessons' },
-            { name: 'calendar', label: 'Calendar' },
-            { name: 'members', label: 'Members' },
-            { name: 'leaderboard', label: 'Leaderboard' },
-            { name: 'events', label: 'Events' },
-            { name: 'rewards', label: 'Rewards' }
-          ],
-          postTypes: [
-            { name: 'all', label: 'All' },
-            { name: 'channel', label: 'Channels' },
-            { name: 'poll', label: 'Polls' },
-            { name: 'event', label: 'Event' },
-            { name: 'podcast', label: 'Podcast' },
-            { name: 'video', label: 'Video' },
-            { name: 'webinar', label: 'Webinar' }
-          ]
-        };
+        // User-created community structure
+        subCategories: [
+          { name: 'discussions', label: 'Discussions' },
+          { name: 'lessons', label: 'Lessons' },
+          { name: 'calendar', label: 'Calendar' },
+          { name: 'members', label: 'Members' },
+          { name: 'leaderboard', label: 'Leaderboard' },
+          { name: 'events', label: 'Events' },
+          { name: 'rewards', label: 'Rewards' }
+        ],
+        postTypes: [
+          { name: 'all', label: 'All' },
+          { name: 'channel', label: 'Channels' },
+          { name: 'poll', label: 'Polls' },
+          { name: 'event', label: 'Event' },
+          { name: 'podcast', label: 'Podcast' },
+          { name: 'video', label: 'Video' },
+          { name: 'webinar', label: 'Webinar' }
+        ]
+      };
 
     return sendResponse(
       res,
@@ -753,6 +775,63 @@ export const getCommunityMembers = async (req: Request, res: Response) => {
       'Unable to fetch community members',
       null,
       error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+//for listing of members 
+
+// for listing of members 
+export const getMembersListing = async (req: Request, res: Response) => {
+  try {
+    const { page = "1", limit = "20" } = req.query;
+
+    const pageNum = parseInt(page as string, 10);
+    const limitNum = parseInt(limit as string, 10);
+    const skip = (pageNum - 1) * limitNum;
+
+    // Fetch paginated members
+    const members = await prisma.user.findMany({
+      where: { role: "member" },
+      skip,
+      take: limitNum,
+      orderBy: {
+        createdAt: "desc",
+      },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+      }
+    });
+
+    // Count total members
+    const total = await prisma.user.count({
+      where: { role: "member" }
+
+    });
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      "Members retrieved successfully",
+      {
+        members,
+        pagination: {
+          total,
+          page: pageNum,
+          limit: limitNum,
+          totalPages: Math.ceil(total / limitNum)
+        }
+      }
+    );
+
+  } catch (error) {
+    console.error("Error fetching members:", error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.INTERNAL_SERVER,
+      "Failed to retrieve members",
+      null
     );
   }
 };
