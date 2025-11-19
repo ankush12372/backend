@@ -24,14 +24,15 @@ export const createEvent = async (req: Request, res: Response) => {
       meetingUrl,
       planType,
       imageUrl,
-      isOnline
+      isOnline,
+      price
     } = req.body;
 
     if (!title || !description || !communityId || !eventDate || !startTime || !endTime) {
       return sendResponse(
         res,
         HTTP_STATUS.BAD_REQUEST,
-        'Title, description, community ID, event date, start time, and end time are required'
+        'Title, description, community ID, event date, start time, price ,and end time are required'
       );
     }
 
@@ -66,6 +67,7 @@ export const createEvent = async (req: Request, res: Response) => {
         meetingUrl,
         planType,
         imageUrl,
+        price,
         isOnline: isOnline || false
       },
       include: {
