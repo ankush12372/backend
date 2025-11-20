@@ -29,7 +29,7 @@ export const createPost = async (req: Request, res: Response) => {
     const membership = await prisma.communityMember.findUnique({
       where: {
         communityId_userId: {
-          communityId,
+          communityId: communityId,
           userId: req.user.id
         }
       }
