@@ -5,12 +5,9 @@ import ZoomService from "../services/ZoomService";
 // Create an event
 export const createEvent = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user.id) {
-      return sendResponse(
-        res,
-        HTTP_STATUS.UNAUTHORIZED,
-        'User not authenticated'
-      );
+
+    if (!req.user?.id) {
+      return sendResponse(res, HTTP_STATUS.UNAUTHORIZED, "User not authenticated");
     }
 
     const {
@@ -21,10 +18,8 @@ export const createEvent = async (req: Request, res: Response) => {
       startTime,
       endTime,
       location,
-      meetingUrl,
       planType,
       imageUrl,
-      isOnline,
       price
     } = req.body;
 
@@ -32,15 +27,14 @@ export const createEvent = async (req: Request, res: Response) => {
       return sendResponse(
         res,
         HTTP_STATUS.BAD_REQUEST,
-        'Title, description, community ID, event date, start time, price ,and end time are required'
+        "Title, description, community ID, event date, start time, and end time are required"
       );
     }
 
-    // Check if user is a member or admin of the community
     const membership = await prisma.communityMember.findUnique({
       where: {
         communityId_userId: {
-          communityId: communityId,
+          communityId,
           userId: req.user.id
         }
       }
@@ -50,10 +44,9 @@ export const createEvent = async (req: Request, res: Response) => {
       return sendResponse(
         res,
         HTTP_STATUS.FORBIDDEN,
-        'Only community members can create events'
+        "Only community members can create events"
       );
     }
-
     const event = await prisma.event.create({
       data: {
         title,
@@ -64,48 +57,61 @@ export const createEvent = async (req: Request, res: Response) => {
         startTime,
         endTime,
         location,
-        meetingUrl,
         planType,
         imageUrl,
         price,
-        isOnline: isOnline || false
+        isOnline: true
       },
       include: {
         organizer: {
-          select: {
-            id: true,
-            fullName: true,
-            avatarUrl: true,
-            role: true
-          }
+          select: { id: true, fullName: true, avatarUrl: true, role: true }
         },
         community: {
-          select: {
-            id: true,
-            name: true
-          }
+          select: { id: true, name: true }
         }
+      }
+    });
+
+    const startDateTime = new Date(`${eventDate}T${startTime}`);
+    const endDateTime = new Date(`${eventDate}T${endTime}`);
+    const durationMinutes = Math.ceil((endDateTime.getTime() - startDateTime.getTime()) / 60000);
+
+    const zoomMeeting = await ZoomService.createMeeting(
+      title,
+      startDateTime.toISOString(),
+      durationMinutes
+    );
+
+    await prisma.zoomMeeting.create({
+      data: {
+        eventId: event.id,
+        meetingId: zoomMeeting.id.toString(),
+        joinUrl: zoomMeeting.join_url,
+        startUrl: zoomMeeting.start_url,
+        password: zoomMeeting.password
       }
     });
 
     return sendResponse(
       res,
       HTTP_STATUS.CREATED,
-      'Event created successfully',
-      event
+      "Event and Zoom meeting created successfully",
+      {
+        event
+      }
     );
-  } catch (error) {
-    console.error('Error creating event:', error);
+
+  } catch (error: any) {
+    console.error("Error creating event:", error);
     return sendResponse(
       res,
-      HTTP_STATUS.BAD_REQUEST,
-      'Unable to create event',
+      HTTP_STATUS.INTERNAL_SERVER,
+      "Unable to create event",
       null,
-      error instanceof Error ? error.message : 'Unknown error'
+      error instanceof Error ? error.message : "Unknown error"
     );
   }
 };
-
 // Get events for a community
 export const getCommunityEvents = async (req: Request, res: Response) => {
   try {
@@ -141,6 +147,9 @@ export const getCommunityEvents = async (req: Request, res: Response) => {
               avatarUrl: true
             }
           },
+          zoomMeeting: {
+            select: { id: true, meetingId: true, joinUrl: true }
+          },
           _count: {
             select: {
               attendees: true
@@ -150,6 +159,7 @@ export const getCommunityEvents = async (req: Request, res: Response) => {
       }),
       prisma.event.count({ where })
     ]);
+
 
     return sendResponse(
       res,
