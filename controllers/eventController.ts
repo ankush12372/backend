@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/database';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
-
+import ZoomService from "../services/ZoomService";
 // Create an event
 export const createEvent = async (req: Request, res: Response) => {
   try {
@@ -40,7 +40,7 @@ export const createEvent = async (req: Request, res: Response) => {
     const membership = await prisma.communityMember.findUnique({
       where: {
         communityId_userId: {
-          communityId,
+          communityId: communityId,
           userId: req.user.id
         }
       }
@@ -110,7 +110,7 @@ export const createEvent = async (req: Request, res: Response) => {
 export const getCommunityEvents = async (req: Request, res: Response) => {
   try {
     const { communityId } = req.params;
-    const { page = '1', limit = '10', upcoming ,categoryId} = req.query;
+    const { page = '1', limit = '10', upcoming, categoryId } = req.query;
 
     const pageNum = parseInt(page as string);
     const limitNum = parseInt(limit as string);
@@ -611,3 +611,4 @@ export const getEventAttendees = async (req: Request, res: Response) => {
     );
   }
 };
+
