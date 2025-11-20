@@ -34,7 +34,7 @@ class ZoomService {
 
 
     // Create public Zoom Meeting
-    public async createMeeting(topic: string, startTime: string) {
+    public async createMeeting(topic: string, startTime: string, duration: number = 30) {
         const accessToken = await this.generateAccessToken();
 
         const response = await axios.post(
@@ -43,7 +43,7 @@ class ZoomService {
                 topic,
                 type: 2,
                 start_time: startTime,
-                duration: 30,
+                duration,
                 timezone: "UTC",
                 settings: {
                     host_video: true,

@@ -147,7 +147,7 @@ export const createCommunity = async (req: Request, res: Response) => {
         creatorId: req.user.id,
         memberCount: memberIds.length + 1,
       },
-      select: { 
+      select: {
         id: true,
         name: true,
         description: true,
@@ -180,7 +180,7 @@ export const createCommunity = async (req: Request, res: Response) => {
     if (memberIds.length > 0) {
       const users = await prisma.user.findMany({
         where: { id: { in: memberIds } },
-        select: { id: true } 
+        select: { id: true }
       });
 
       if (users.length > 0) {
@@ -226,7 +226,20 @@ export const getCommunities = async (req: Request, res: Response) => {
     const limitNum = parseInt(limit as string);
     const skip = (pageNum - 1) * limitNum;
 
-    const where: any = {};
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        'User not authenticated'
+      );
+    }
+
+    const where: any = {
+      OR: [
+        { creatorId: req.user.id },
+        { isDefaultCommunity: true }
+      ]
+    };
 
     if (search) {
       where.OR = [
@@ -240,7 +253,7 @@ export const getCommunities = async (req: Request, res: Response) => {
         where,
         skip,
         take: limitNum,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [ { isDefaultCommunity: 'desc' },{ createdAt: 'desc' }],
         include: {
           creator: {
             select: {

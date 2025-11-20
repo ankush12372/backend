@@ -16,7 +16,7 @@ import multer from 'multer';
 const router = express.Router();
 const upload = multer();
 // Public routes
-router.get('/', getCommunities);
+router.get('/', authenticateToken,getCommunities);
 router.get('/default', getDefaultCommunity);
 router.get('/:id', getCommunityById);
 
