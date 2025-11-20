@@ -110,7 +110,7 @@ export const createEvent = async (req: Request, res: Response) => {
 export const getCommunityEvents = async (req: Request, res: Response) => {
   try {
     const { communityId } = req.params;
-    const { page = '1', limit = '10', upcoming } = req.query;
+    const { page = '1', limit = '10', upcoming ,categoryId} = req.query;
 
     const pageNum = parseInt(page as string);
     const limitNum = parseInt(limit as string);
@@ -124,7 +124,9 @@ export const getCommunityEvents = async (req: Request, res: Response) => {
         gte: new Date()
       };
     }
-
+    if (categoryId) {
+      where.categoryId = categoryId;
+    }
     const [events, total] = await Promise.all([
       prisma.event.findMany({
         where,

@@ -122,6 +122,7 @@ model CommunityCategory {
   createdAt   DateTime  @default(now()) @map("created_at")
 
   posts Post[]
+  events Event[]
 
   @@unique([communityId, slug])
   @@index([communityId])
@@ -253,21 +254,23 @@ model CommentLike {
 }
 
 model Event {
-  id          String    @id @default(uuid())
-  title       String    @db.VarChar(200)
-  description String    @db.Text
-  communityId String    @map("community_id")
-  community   Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
-  organizerId String    @map("organizer_id")
-  organizer   User      @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
-  eventDate   DateTime  @map("event_date")
-  startTime   String?   @map("start_time") @db.VarChar(10) // e.g., "3:00 pm"
-  endTime     String?   @map("end_time") @db.VarChar(10) // e.g., "12:00 pm"
-  location    String?   @db.VarChar(300)
-  planType    String    @map("plan_type")
-  price       Decimal   @default(0.00) @db.Decimal(10, 2)
-  meetingUrl  String?   @map("meeting_url") @db.VarChar(500)
-  imageUrl    String?   @map("image_url") @db.VarChar(500)
+  id          String             @id @default(uuid())
+  title       String             @db.VarChar(200)
+  description String             @db.Text
+  communityId String             @map("community_id")
+  community   Community          @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  organizerId String             @map("organizer_id")
+  organizer   User               @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  categoryId  String?            @map("category_id") // Finance, AI, Stocks, etc.
+  category    CommunityCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  eventDate   DateTime           @map("event_date")
+  startTime   String?            @map("start_time") @db.VarChar(10) // e.g., "3:00 pm"
+  endTime     String?            @map("end_time") @db.VarChar(10) // e.g., "12:00 pm"
+  location    String?            @db.VarChar(300)
+  planType    String             @map("plan_type")
+  price       Decimal            @default(0.00) @db.Decimal(10, 2)
+  meetingUrl  String?            @map("meeting_url") @db.VarChar(500)
+  imageUrl    String?            @map("image_url") @db.VarChar(500)
 
   isOnline  Boolean  @default(false) @map("is_online")
   createdAt DateTime @default(now()) @map("created_at")
@@ -276,6 +279,7 @@ model Event {
   attendees EventAttendee[]
 
   @@index([communityId])
+  @@index([categoryId])
   @@index([organizerId])
   @@index([eventDate])
   @@map("events")
