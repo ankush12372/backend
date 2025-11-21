@@ -945,3 +945,70 @@ export const me = async (req: Request, res: Response) => {
     );
   }
 }
+
+//change password 
+
+export const changePassword = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.UNAUTHORIZED,
+        "User not authenticated"
+      );
+    }
+
+    const { oldPassword, newPassword } = req.body;
+
+    if (!oldPassword || !newPassword) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "Old password and new password are required"
+      );
+    }
+    // Fetch user
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+    });
+
+    if (!user) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        "User not found"
+      );
+    }
+    // Compare old password
+    const isMatch = await bcrypt.compare(oldPassword, user.password);
+    if (!isMatch) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "Old password is incorrect"
+      );
+    }
+    // Hash new password
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    // Update password
+    await prisma.user.update({
+      where: { id: req.user.id },
+      data: { password: hashedPassword },
+    });
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      "Password updated successfully"
+    );
+  } catch (error) {
+    console.error("Error changing password:", error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.INTERNAL_SERVER,
+      "Something went wrong",
+      null,
+      error instanceof Error ? error.message : "Unknown error"
+    );
+  }
+};

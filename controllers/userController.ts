@@ -5,6 +5,7 @@ import { sendResponse, HTTP_STATUS } from '../utils/response';
 import bcrypt from 'bcryptjs';
 import googleAuthService from '../services/googleAuthService';
 import FaceBookAuthService from '../services/FaceBookAuthService';
+
 export const updateProfile = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user.id) {
@@ -219,3 +220,5 @@ export const userExist = async (req: Request, res: Response) => {
     });
   }
 };
+
+//
