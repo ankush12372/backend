@@ -9,16 +9,23 @@ import FaceBookAuthService from '../services/FaceBookAuthService';
 export const updateProfile = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user.id) {
-      return sendResponse(
-        res,
-        HTTP_STATUS.UNAUTHORIZED,
-        "User not authenticated"
-      );
+      return sendResponse(res, HTTP_STATUS.UNAUTHORIZED, "User not authenticated");
     }
 
     const userId = String(req.user.id);
-    const updateData = req.body.updateData || req.body;
 
+    // Support multiple body formats
+    const updateData = req.body.updateData || req.body.updatedData || req.body;
+
+    if (!updateData || typeof updateData !== "object") {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "Invalid request format. Expected JSON object."
+      );
+    }
+
+    // Allowed fields only
     const allowedFields = [
       "fullName",
       "avatarUrl",
@@ -27,49 +34,69 @@ export const updateProfile = async (req: Request, res: Response) => {
       "skills",
       "bioCompleted",
       "termsAccepted",
-      "role"
+      "role",
+      "bannerUrl"
     ];
 
     const filteredUpdateData: Record<string, any> = {};
+
     for (const field of allowedFields) {
       if (field in updateData) {
         filteredUpdateData[field] = updateData[field];
       }
     }
 
-    // Password update
+    // Validate avatar and banner if provided
+    if (!filteredUpdateData.avatarUrl && !filteredUpdateData.bannerUrl) {
+      // Not an error — user may update only text fields
+    }
+
+    // Password update (optional)
     if (updateData.password) {
+      if (!updateData.oldPassword) {
+        return sendResponse(
+          res,
+          HTTP_STATUS.BAD_REQUEST,
+          "Old password is required to set a new password."
+        );
+      }
+
+      const existingUser = await prisma.user.findUnique({
+        where: { id: userId as any }
+      });
+
+      if (!existingUser) {
+        return sendResponse(res, HTTP_STATUS.NOT_FOUND, "User not found");
+      }
+
+      const match = await bcrypt.compare(updateData.oldPassword, existingUser.password);
+      if (!match) {
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Old password is incorrect");
+      }
+
       const salt = await bcrypt.genSalt(10);
       filteredUpdateData.password = await bcrypt.hash(updateData.password, salt);
     }
 
-    // Check if role is being updated to pilot
-    const isBecomingPilot = updateData.role === 'pilot';
+    // Detect role change to pilot
+    const isBecomingPilot = updateData.role === "pilot";
     let shouldJoinDefaultCommunity = false;
 
     if (isBecomingPilot) {
-      const currentUser = await prisma.user.findUnique({
-        where: { id: userId as any }
-      });
-      // Only join if they weren't already a pilot
-      if (currentUser && currentUser.role !== 'pilot') {
+      const currentUser = await prisma.user.findUnique({ where: { id: userId as any } });
+
+      if (currentUser && currentUser.role !== "pilot") {
         shouldJoinDefaultCommunity = true;
       }
     }
 
-    // Auto-set bioCompleted if bioText + interests + skills exist
+    // Auto mark profile as completed if required fields exist
     const hasBioText = (filteredUpdateData.bioText ?? "").trim() !== "";
-    const hasInterests =
-      Array.isArray(filteredUpdateData.interests) &&
-      filteredUpdateData.interests.length > 0;
-    const hasSkills =
-      Array.isArray(filteredUpdateData.skills) &&
-      filteredUpdateData.skills.length > 0;
+    const hasInterests = Array.isArray(filteredUpdateData.interests) && filteredUpdateData.interests.length > 0;
+    const hasSkills = Array.isArray(filteredUpdateData.skills) && filteredUpdateData.skills.length > 0;
 
     if (hasBioText && hasInterests && hasSkills) {
       filteredUpdateData.bioCompleted = true;
-    } else if ("bioText" in filteredUpdateData || "interests" in filteredUpdateData || "skills" in filteredUpdateData) {
-      filteredUpdateData.bioCompleted = false;
     }
 
     const updatedUser = await prisma.user.update({
@@ -80,6 +107,7 @@ export const updateProfile = async (req: Request, res: Response) => {
         fullName: true,
         email: true,
         avatarUrl: true,
+        bannerUrl: true,
         bioText: true,
         interests: true,
         skills: true,
@@ -91,14 +119,13 @@ export const updateProfile = async (req: Request, res: Response) => {
       },
     });
 
-    // Auto-join default community if user became pilot
+    // Auto join default community if user became a pilot
     if (shouldJoinDefaultCommunity) {
       const defaultCommunity = await prisma.community.findFirst({
         where: { isDefaultCommunity: true }
       });
 
       if (defaultCommunity) {
-        // Check if not already a member
         const existingMember = await prisma.communityMember.findUnique({
           where: {
             communityId_userId: {
@@ -113,7 +140,7 @@ export const updateProfile = async (req: Request, res: Response) => {
             data: {
               communityId: defaultCommunity.id,
               userId: userId,
-              role: 'member'
+              role: "member"
             }
           });
 
@@ -131,6 +158,7 @@ export const updateProfile = async (req: Request, res: Response) => {
       "Profile updated successfully",
       updatedUser
     );
+
   } catch (error) {
     console.error("Error updating profile:", error);
     return sendResponse(
@@ -220,5 +248,3 @@ export const userExist = async (req: Request, res: Response) => {
     });
   }
 };
-
-//

@@ -917,6 +917,7 @@ export const me = async (req: Request, res: Response) => {
         fullName: true,
         avatarUrl: true,
         loginMethod: true,
+        bannerUrl:true,
         bioText: true,
         interests: true,
         skills: true,

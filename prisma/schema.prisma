@@ -22,6 +22,7 @@ model User {
   instagramId   String?     @unique @map("instagram_id") @db.VarChar(255)
   appleId       String?     @unique @map("apple_id") @db.VarChar(255)
   avatarUrl     String?     @map("avatar_url") @db.VarChar(500)
+  bannerUrl     String?     @map("banner_url") @db.VarChar(500)
   loginMethod   LoginMethod @default(email) @map("login_method")
   role          Role        @default(member)
   bioText       String?     @map("bio_text") @db.Text
