@@ -18,8 +18,9 @@ import {
 } from '../controllers/authController';
 import { authenticateToken } from '../middleware/auth';
 import { userExist } from '../controllers/userController';
-
-
+import multer from 'multer';
+import { createUploadUrl } from '../controllers/fileUploadController';
+const upload = multer();
 const router = express.Router();
 
 // Email OTP verification flow
@@ -48,5 +49,9 @@ router.post('/google/login', googleLogin);
 router.post('/facebook/login', facebookLogin);
 router.post('/instagram', instagramLogin);
 router.post('/apple/login', appleLogin);
-
+//for file upload
+router.post('/upload/file', authenticateToken, upload.fields([
+  { name: "bannerUrl", maxCount: 1 },
+  { name: "avatarUrl", maxCount: 1 }
+]), createUploadUrl);
 export default router;

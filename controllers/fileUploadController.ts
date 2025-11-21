@@ -4,27 +4,57 @@ import S3Service from "../services/S3Service";
 
 export const createUploadUrl = async (req: Request, res: Response) => {
     try {
-
         const files = req.files as { [fieldname: string]: Express.Multer.File[] };
 
-        if (!files || !files.file || files.file.length === 0) {
+        // Validate 
+        if (!files || Object.keys(files).length === 0) {
             return sendResponse(
                 res,
                 HTTP_STATUS.BAD_REQUEST,
-                "No file provided"
+                "Please provide at least one file: bannerUrl or avatarUrl"
             );
         }
 
-        // Upload the first file 
-        const file = files.file[0];
-        const fileUrl = await S3Service.uploadFile(file, "lessons");
+        // Check if 
+        const hasBanner = files.bannerUrl && files.bannerUrl.length > 0;
+        const hasAvatar = files.avatarUrl && files.avatarUrl.length > 0;
+
+        if (!hasBanner && !hasAvatar) {
+            return sendResponse(
+                res,
+                HTTP_STATUS.BAD_REQUEST,
+                "Invalid request. Allowed upload fields: bannerUrl or avatarUrl"
+            );
+        }
+        let folder = "";
+        let file: Express.Multer.File | undefined;
+
+        if (hasBanner) {
+            folder = "banner";
+            file = files.bannerUrl[0];
+        } else if (hasAvatar) {
+            folder = "avatar";
+            file = files.avatarUrl[0];
+        }
+
+        if (!file) {
+            return sendResponse(
+                res,
+                HTTP_STATUS.BAD_REQUEST,
+                "File not found. Upload using field name: bannerUrl or avatarUrl"
+            );
+        }
+
+        // Upload to S3 
+        const fileUrl = await S3Service.uploadFile(file, folder);
 
         return sendResponse(
             res,
             HTTP_STATUS.OK,
             "File uploaded successfully",
-            { url: fileUrl }
+            { url: fileUrl, type: folder }
         );
+
     } catch (error) {
         console.error("Error uploading file:", error);
         return sendResponse(
@@ -36,3 +66,5 @@ export const createUploadUrl = async (req: Request, res: Response) => {
         );
     }
 };
+
+
