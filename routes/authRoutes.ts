@@ -13,7 +13,8 @@ import {
   forgotPassword,
   verifyResetOtp,
   resetPassword,
-  me
+  me,
+  changePassword
 } from '../controllers/authController';
 import { authenticateToken } from '../middleware/auth';
 import { userExist } from '../controllers/userController';
@@ -33,6 +34,9 @@ router.get('/me', authenticateToken, me);
 router.post('/exist/account', userExist);
 // Refresh token route
 router.post('/refresh-token', refreshToken);
+//chnage password
+router.patch('/change-password', authenticateToken, changePassword);
+
 
 // Password reset flow
 router.post('/forgot-password', forgotPassword);
