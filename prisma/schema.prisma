@@ -32,6 +32,11 @@ model User {
   updatedAt     DateTime    @updatedAt @map("updated_at")
 
   // Relations
+  channelMemberships   ChannelMember[]   @relation("ChannelMemberships")
+  channelMessages      ChannelMessage[]  @relation("MessageAuthor")
+  createdChannels      Channel[]         @relation("ChannelCreator")
+  commentLikes         CommentLike[]     @relation("CommentLikes")
+  comments             Comment[]         @relation("CommentAuthor")
   createdCommunities   Community[]       @relation("CommunityCreator")
   communityMemberships CommunityMember[] @relation("CommunityMemberships")
   eventAttendances     EventAttendee[]   @relation("EventAttendees")
