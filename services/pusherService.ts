@@ -24,13 +24,25 @@ export enum PusherEvent {
   COMMENT_LIKED = 'comment-liked',
   COMMENT_UNLIKED = 'comment-unliked',
   USER_JOINED = 'user-joined',
-  USER_LEFT = 'user-left'
+  USER_LEFT = 'user-left',
+  // Channel events
+  CHANNEL_CREATED = 'channel-created',
+  CHANNEL_UPDATED = 'channel-updated',
+  CHANNEL_DELETED = 'channel-deleted',
+  MEMBER_ADDED = 'member-added',
+  MEMBER_REMOVED = 'member-removed',
+  MEMBER_ROLE_UPDATED = 'member-role-updated',
+  MESSAGE_SENT = 'message-sent',
+  MESSAGE_UPDATED = 'message-updated',
+  MESSAGE_DELETED = 'message-deleted',
+  REACTION_ADDED = 'reaction-added',
+  REACTION_REMOVED = 'reaction-removed'
 }
 
 // Trigger a Pusher event
 export const triggerPusherEvent = async (
   channel: string,
-  event: PusherEvent,
+  event: string,
   data: any
 ) => {
   try {
@@ -43,7 +55,7 @@ export const triggerPusherEvent = async (
 
 // Trigger multiple Pusher events at once
 export const triggerPusherBatch = async (
-  batch: Array<{ channel: string; event: PusherEvent; data: any }>
+  batch: Array<{ channel: string; event: string; data: any }>
 ) => {
   try {
     await pusher.triggerBatch(batch.map(item => ({
@@ -66,6 +78,24 @@ export const getPostChannel = (communityId: string, categoryId?: string) => {
 
 export const getPostDetailChannel = (postId: string) => {
   return `post-${postId}`;
+};
+
+export const getChannelChannel = (channelId: string) => {
+  return `channel-${channelId}`;
+};
+
+export const getCommunityChannelsChannel = (communityId: string) => {
+  return `community-${communityId}-channels`;
+};
+
+// Pusher service export
+export const pusherService = {
+  trigger: triggerPusherEvent,
+  triggerBatch: triggerPusherBatch,
+  getPostChannel,
+  getPostDetailChannel,
+  getChannelChannel,
+  getCommunityChannelsChannel,
 };
 
 export default pusher;
