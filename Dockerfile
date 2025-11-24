@@ -1,5 +1,5 @@
 # ======================
-FROM node:18-alpine AS builder
+FROM node:20-alpine AS builder
 WORKDIR /app
 
 # Copy dependency files and install all deps (including dev)
@@ -17,7 +17,7 @@ COPY . .
 # ======================
 # 2️⃣ Runtime Stage (Development or Production)
 # ======================
-FROM node:18-alpine AS runner
+FROM node:20-alpine AS runner
 WORKDIR /app
 
 # Copy everything from builder

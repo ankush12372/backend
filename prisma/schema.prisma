@@ -9,32 +9,29 @@ datasource db {
 }
 
 model User {
-  id                   String            @id @default(uuid())
-  email                String            @unique @db.VarChar(100)
-  password             String            @db.VarChar(255)
-  createdAt            DateTime          @default(now()) @map("created_at")
-  updatedAt            DateTime          @updatedAt @map("updated_at")
-  appleId              String?           @unique @map("apple_id") @db.VarChar(255)
-  avatarUrl            String?           @map("avatar_url") @db.VarChar(500)
-  bioCompleted         Boolean           @default(false) @map("bio_completed")
-  bioText              String?           @map("bio_text")
-  facebookId           String?           @unique @map("facebook_id") @db.VarChar(255)
-  fullName             String            @map("full_name") @db.VarChar(100)
-  googleId             String?           @unique @map("google_id") @db.VarChar(255)
-  instagramId          String?           @unique @map("instagram_id") @db.VarChar(255)
-  interests            Json?             @db.Json
-  loginMethod          LoginMethod       @default(email) @map("login_method")
-  skills               Json?             @db.Json
-  termsAccepted        Boolean           @default(false) @map("terms_accepted")
-  role                 Role              @default(member)
-  phone_number         String?           @db.VarChar(20)
-  location             String?           @db.VarChar(200)
-  banner_url           String?           @db.VarChar(500)
-  channelMemberships   ChannelMember[]   @relation("ChannelMemberships")
-  channelMessages      ChannelMessage[]  @relation("MessageAuthor")
-  createdChannels      Channel[]         @relation("ChannelCreator")
-  commentLikes         CommentLike[]     @relation("CommentLikes")
-  comments             Comment[]         @relation("CommentAuthor")
+  id            String      @id @default(uuid())
+  fullName      String      @map("full_name") @db.VarChar(100)
+  email         String      @unique @db.VarChar(100)
+  password      String      @db.VarChar(255)
+  termsAccepted Boolean     @default(false) @map("terms_accepted")
+  googleId      String?     @unique @map("google_id") @db.VarChar(255)
+  facebookId    String?     @unique @map("facebook_id") @db.VarChar(255)
+  instagramId   String?     @unique @map("instagram_id") @db.VarChar(255)
+  appleId       String?     @unique @map("apple_id") @db.VarChar(255)
+  avatarUrl     String?     @map("avatar_url") @db.VarChar(500)
+  bannerUrl     String?     @map("banner_url") @db.VarChar(500)
+  loginMethod   LoginMethod @default(email) @map("login_method")
+  role          Role        @default(member)
+  bioText       String?     @map("bio_text") @db.Text
+  interests     Json?       @db.Json
+  skills        Json?       @db.Json
+  phone_number  String?     @db.VarChar(20)
+  location      String?     @db.VarChar(200)
+  bioCompleted  Boolean     @default(false) @map("bio_completed")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  // Relations
   createdCommunities   Community[]       @relation("CommunityCreator")
   communityMemberships CommunityMember[] @relation("CommunityMemberships")
   eventAttendances     EventAttendee[]   @relation("EventAttendees")
