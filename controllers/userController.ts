@@ -35,8 +35,13 @@ export const updateProfile = async (req: Request, res: Response) => {
       "bioCompleted",
       "termsAccepted",
       "role",
-      "bannerUrl"
+      "bannerUrl",
+      "location",
+      "occupation",
+      "time",
+      "price"
     ];
+    
 
     const filteredUpdateData: Record<string, any> = {};
 
@@ -116,6 +121,10 @@ export const updateProfile = async (req: Request, res: Response) => {
         createdAt: true,
         updatedAt: true,
         role: true,
+        location: true,
+        occupation: true,
+        time: true,
+        price: true,
       },
     });
 
@@ -246,5 +255,41 @@ export const userExist = async (req: Request, res: Response) => {
       exist: false,
       error: error.message,
     });
+  }
+};
+
+// Get all available interests (static list)
+export const getInterests = async (req: Request, res: Response) => {
+  try {
+    const interests = [
+      { id: "finance", label: "Finance" },
+      { id: "ai", label: "AI" },
+      { id: "stocks", label: "Stocks" },
+      { id: "startup", label: "Startup" },
+      { id: "crypto", label: "Crypto" },
+      { id: "languages", label: "Languages" },
+      { id: "politics", label: "Politics" },
+      { id: "investing", label: "Investing" },
+      { id: "trading", label: "Trading" },
+      { id: "health", label: "Health" },
+      { id: "creativity", label: "Creativity" },
+      { id: "ui-ux", label: "UI/UX" }
+    ];
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      "Interests retrieved successfully",
+      interests
+    );
+  } catch (error) {
+    console.error("Error fetching interests:", error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.INTERNAL_SERVER,
+      "Unable to fetch interests",
+      null,
+      error instanceof Error ? error.message : "Unknown error"
+    );
   }
 };
