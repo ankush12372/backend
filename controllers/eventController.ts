@@ -20,7 +20,8 @@ export const createEvent = async (req: Request, res: Response) => {
       location,
       planType,
       imageUrl,
-      price
+      price,
+      categoryId
     } = req.body;
 
     if (!title || !description || !communityId || !eventDate || !startTime || !endTime) {
@@ -69,6 +70,9 @@ export const createEvent = async (req: Request, res: Response) => {
       }
     });
 
+
+
+    
     if (!membership) {
       return sendResponse(
         res,
@@ -87,6 +91,23 @@ export const createEvent = async (req: Request, res: Response) => {
         HTTP_STATUS.NOT_FOUND,
         "Community not found"
       );
+    }
+
+    // Validate categoryId if provided
+    if (categoryId) {
+      const category = await prisma.communityCategory.findFirst({
+        where: {
+          id: categoryId,
+          communityId: communityId
+        }
+      });
+      if (!category) {
+        return sendResponse(
+          res,
+          HTTP_STATUS.BAD_REQUEST,
+          "Category not found or does not belong to this community"
+        );
+      }
     }
 
     // Ensure user is still authenticated (TypeScript guard)
@@ -146,35 +167,35 @@ export const createEvent = async (req: Request, res: Response) => {
       );
     }
 
-    // Use transaction to ensure data consistency
-    const event = await prisma.$transaction(async (tx) => {
-      // Create event
-      const newEvent = await tx.event.create({
-        data: {
-          title,
-          description,
-          communityId,
-          organizerId: userId,
-          eventDate: new Date(eventDate),
-          startTime,
-          endTime,
-          location: location || null,
-          planType,
-          imageUrl: imageUrl || null,
-          price,
-          isOnline: true
+    // Create event first
+    const event = await prisma.event.create({
+      data: {
+        title,
+        description,
+        communityId,
+        organizerId: userId,
+        eventDate: new Date(eventDate),
+        startTime,
+        endTime,
+        location: location || null,
+        planType,
+        imageUrl: imageUrl || null,
+        price,
+        isOnline: true,
+        categoryId: categoryId || null
+      },
+      include: {
+        organizer: {
+          select: { id: true, fullName: true, avatarUrl: true, role: true }
         },
-        include: {
-          organizer: {
-            select: { id: true, fullName: true, avatarUrl: true, role: true }
-          },
-          community: {
-            select: { id: true, name: true }
-          }
+        community: {
+          select: { id: true, name: true }
         }
-      });
+      }
+    });
 
-      // Create Zoom meeting
+    // Create Zoom meeting (outside transaction to avoid timeout)
+    try {
       const zoomMeeting = await ZoomService.createMeeting(
         title,
         startDateTime.toISOString(),
@@ -182,18 +203,35 @@ export const createEvent = async (req: Request, res: Response) => {
       );
 
       // Create Zoom meeting record
-      await tx.zoomMeeting.create({
+      await prisma.zoomMeeting.create({
         data: {
-          eventId: newEvent.id,
+          eventId: event.id,
           meetingId: zoomMeeting.id.toString(),
           joinUrl: zoomMeeting.join_url,
           startUrl: zoomMeeting.start_url,
           password: zoomMeeting.password
         }
       });
+    } catch (zoomError: any) {
+      // If Zoom fails, delete the event to maintain consistency
+      await prisma.event.delete({
+        where: { id: event.id }
+      });
 
-      return newEvent;
-    });
+      // Check if it's a Zoom API error
+      if (zoomError.response?.data) {
+        const zoomApiError = zoomError.response.data;
+        return sendResponse(
+          res,
+          HTTP_STATUS.BAD_REQUEST,
+          `Zoom API Error: ${zoomApiError.message || 'Failed to create Zoom meeting'}`,
+          null,
+          zoomApiError.errors ? JSON.stringify(zoomApiError.errors) : zoomError.message
+        );
+      }
+
+      throw zoomError; // Re-throw to be caught by outer catch
+    }
 
     return sendResponse(
       res,
@@ -262,9 +300,17 @@ export const getCommunityEvents = async (req: Request, res: Response) => {
         gte: new Date()
       };
     }
+    
+    // Filter by categoryId if provided
     if (categoryId) {
-      where.categoryId = categoryId;
+      const categoryIdValue = Array.isArray(categoryId) ? categoryId[0] : categoryId;
+      if (typeof categoryIdValue === 'string' && categoryIdValue.trim() !== '') {
+        where.categoryId = categoryIdValue;
+      }
     }
+    
+    console.log('Filtering events with where clause:', JSON.stringify(where, null, 2));
+    
     const [events, total] = await Promise.all([
       prisma.event.findMany({
         where,
