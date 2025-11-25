@@ -31,6 +31,35 @@ export const createEvent = async (req: Request, res: Response) => {
       );
     }
 
+
+    // Validate date format (YYYY-MM-DD)
+    const dateFormatRegex = /^\d{4}-\d{2}-\d{2}$/;
+    if (!dateFormatRegex.test(eventDate)) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "Event date must be in YYYY-MM-DD format"
+      );
+    }
+
+    // Validate time format (should be HH:MM or HH:MM:SS)
+    const timeFormatRegex = /^([0-1][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$/;
+    if (!timeFormatRegex.test(startTime)) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "Start time must be in HH:MM or HH:MM:SS format (24-hour format)"
+      );
+    }
+    if (!timeFormatRegex.test(endTime)) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "End time must be in HH:MM or HH:MM:SS format (24-hour format)"
+      );
+    }
+
+
     const membership = await prisma.communityMember.findUnique({
       where: {
         communityId_userId: {
@@ -47,49 +76,123 @@ export const createEvent = async (req: Request, res: Response) => {
         "Only community members can create events"
       );
     }
-    const event = await prisma.event.create({
-      data: {
-        title,
-        description,
-        communityId,
-        organizerId: req.user.id,
-        eventDate: new Date(eventDate),
-        startTime,
-        endTime,
-        location,
-        planType,
-        imageUrl,
-        price,
-        isOnline: true
-      },
-      include: {
-        organizer: {
-          select: { id: true, fullName: true, avatarUrl: true, role: true }
-        },
-        community: {
-          select: { id: true, name: true }
-        }
-      }
-    });
 
+    // Validate that community exists
+    const community = await prisma.community.findUnique({
+      where: { id: communityId }
+    });
+    if (!community) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.NOT_FOUND,
+        "Community not found"
+      );
+    }
+
+    // Ensure user is still authenticated (TypeScript guard)
+    if (!req.user?.id) {
+      return sendResponse(res, HTTP_STATUS.UNAUTHORIZED, "User not authenticated");
+    }
+
+    const userId = req.user.id; // Store for use in transaction
+
+    // Calculate date times for validation and Zoom meeting
     const startDateTime = new Date(`${eventDate}T${startTime}`);
-    const endDateTime = new Date(`${eventDate}T${endTime}`);
+    let endDateTime = new Date(`${eventDate}T${endTime}`);
+    
+    // If endTime appears to be earlier than startTime (e.g., startTime="10:03", endTime="00:03"),
+    // assume the event spans past midnight and add one day to endDateTime
+    if (endDateTime <= startDateTime) {
+      endDateTime = new Date(endDateTime);
+      endDateTime.setDate(endDateTime.getDate() + 1);
+    }
+    
+    // Validate that start time is in the future
+    if (startDateTime <= new Date()) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "Event start time must be in the future"
+      );
+    }
+    
+    
     const durationMinutes = Math.ceil((endDateTime.getTime() - startDateTime.getTime()) / 60000);
 
-    const zoomMeeting = await ZoomService.createMeeting(
-      title,
-      startDateTime.toISOString(),
-      durationMinutes
-    );
+    // Validate duration
+    if (durationMinutes <= 0) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "End time must be after start time"
+      );
+    }
 
-    await prisma.zoomMeeting.create({
-      data: {
-        eventId: event.id,
-        meetingId: zoomMeeting.id.toString(),
-        joinUrl: zoomMeeting.join_url,
-        startUrl: zoomMeeting.start_url,
-        password: zoomMeeting.password
-      }
+    // Zoom API requires duration to be between 1 and 2400 minutes (40 hours)
+    if (durationMinutes > 2400) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "Event duration cannot exceed 40 hours"
+      );
+    }
+    
+    // Minimum duration should be at least 1 minute
+    if (durationMinutes < 1) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        "Event duration must be at least 1 minute"
+      );
+    }
+
+    // Use transaction to ensure data consistency
+    const event = await prisma.$transaction(async (tx) => {
+      // Create event
+      const newEvent = await tx.event.create({
+        data: {
+          title,
+          description,
+          communityId,
+          organizerId: userId,
+          eventDate: new Date(eventDate),
+          startTime,
+          endTime,
+          location: location || null,
+          planType,
+          imageUrl: imageUrl || null,
+          price,
+          isOnline: true
+        },
+        include: {
+          organizer: {
+            select: { id: true, fullName: true, avatarUrl: true, role: true }
+          },
+          community: {
+            select: { id: true, name: true }
+          }
+        }
+      });
+
+      // Create Zoom meeting
+      const zoomMeeting = await ZoomService.createMeeting(
+        title,
+        startDateTime.toISOString(),
+        durationMinutes
+      );
+
+      // Create Zoom meeting record
+      await tx.zoomMeeting.create({
+        data: {
+          eventId: newEvent.id,
+          meetingId: zoomMeeting.id.toString(),
+          joinUrl: zoomMeeting.join_url,
+          startUrl: zoomMeeting.start_url,
+          password: zoomMeeting.password
+        }
+      });
+
+      return newEvent;
     });
 
     return sendResponse(
@@ -103,6 +206,35 @@ export const createEvent = async (req: Request, res: Response) => {
 
   } catch (error: any) {
     console.error("Error creating event:", error);
+    
+    // Check if it's a validation error from transaction
+    if (error.message && (
+      error.message.includes("must be in the future") ||
+      error.message.includes("must be after start time") ||
+      error.message.includes("cannot exceed") ||
+      error.message.includes("must be at least")
+    )) {
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        error.message,
+        null,
+        error.message
+      );
+    }
+    
+    // Check if it's a Zoom API error
+    if (error.response?.data) {
+      const zoomError = error.response.data;
+      return sendResponse(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        `Zoom API Error: ${zoomError.message || 'Failed to create Zoom meeting'}`,
+        null,
+        zoomError.errors ? JSON.stringify(zoomError.errors) : error.message
+      );
+    }
+    
     return sendResponse(
       res,
       HTTP_STATUS.INTERNAL_SERVER,
