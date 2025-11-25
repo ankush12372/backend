@@ -31,6 +31,7 @@ async function seed() {
     let defaultCommunity = await prisma.community.findFirst({
       where: { isDefaultCommunity: true }
     });
+    
 
     if (!defaultCommunity) {
       defaultCommunity = await prisma.community.create({
