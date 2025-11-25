@@ -38,8 +38,7 @@ export const updateProfile = async (req: Request, res: Response) => {
       "bannerUrl",
       "location",
       "occupation",
-      "time",
-      "price"
+      "time"
     ];
     
 
@@ -123,8 +122,6 @@ export const updateProfile = async (req: Request, res: Response) => {
         role: true,
         location: true,
         occupation: true,
-        time: true,
-        price: true,
       },
     });
 
