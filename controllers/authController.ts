@@ -924,6 +924,8 @@ export const me = async (req: Request, res: Response) => {
         bioCompleted: true,
         termsAccepted: true,
         role: true,
+        location: true,
+        occupation: true,
         createdAt: true,
         updatedAt: true,
       },
