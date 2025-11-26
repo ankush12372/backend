@@ -61,7 +61,7 @@ export const getDefaultCommunity = async (req: Request, res: Response) => {
         { name: 'calendar', label: 'Calendar' },
         { name: 'members', label: 'Members' },
         { name: 'leaderboard', label: 'Leaderboard' },
-        { name: 'events', label: 'Events' },
+        // { name: 'events', label: 'Events' },
         { name: 'rewards', label: 'Rewards' }
       ],
       postTypes: [
