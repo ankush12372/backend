@@ -36,6 +36,7 @@ model User {
   channelMemberships   ChannelMember[]   @relation("ChannelMemberships")
   channelMessages      ChannelMessage[]  @relation("MessageAuthor")
   createdChannels      Channel[]         @relation("ChannelCreator")
+  createdDiscordChannels DiscordChannel[] @relation("DiscordChannelCreator")
   commentLikes         CommentLike[]     @relation("CommentLikes")
   comments             Comment[]         @relation("CommentAuthor")
   createdCommunities   Community[]       @relation("CommunityCreator")
@@ -411,6 +412,25 @@ model ChannelMessage {
   @@index([authorId])
   @@index([createdAt])
   @@map("channel_messages")
+}
+
+model DiscordChannel {
+  id              String   @id @default(uuid())
+  discordChannelId String  @unique @map("discord_channel_id") @db.VarChar(100)
+  discordGuildId  String   @map("discord_guild_id") @db.VarChar(100)
+  name            String   @db.VarChar(100)
+  type            String?  @db.VarChar(50)
+  topic           String?
+  categoryId      String?  @map("category_id") @db.VarChar(100)
+  userId          String   @map("user_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  user            User     @relation("DiscordChannelCreator", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([discordChannelId])
+  @@index([discordGuildId])
+  @@map("discord_channels")
 }
 
 enum LoginMethod {
