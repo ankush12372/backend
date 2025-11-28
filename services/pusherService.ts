@@ -36,7 +36,13 @@ export enum PusherEvent {
   MESSAGE_UPDATED = 'message-updated',
   MESSAGE_DELETED = 'message-deleted',
   REACTION_ADDED = 'reaction-added',
-  REACTION_REMOVED = 'reaction-removed'
+  REACTION_REMOVED = 'reaction-removed',
+  // Discord channel events
+  DISCORD_CHANNEL_CREATED = 'discord-channel-created',
+  DISCORD_CHANNEL_UPDATED = 'discord-channel-updated',
+  DISCORD_CHANNEL_DELETED = 'discord-channel-deleted',
+  DISCORD_MESSAGE_SENT = 'discord-message-sent',
+  DISCORD_MESSAGE_RECEIVED = 'discord-message-received'
 }
 
 // Trigger a Pusher event
@@ -88,6 +94,24 @@ export const getCommunityChannelsChannel = (communityId: string) => {
   return `community-${communityId}-channels`;
 };
 
+// Discord channel naming conventions
+export const getDiscordChannelChannel = (discordChannelId: string) => {
+  return `discord-channel-${discordChannelId}`;
+};
+
+export const getDiscordChannelsChannel = (userId?: string, communityId?: string) => {
+  // If communityId exists, use community channel (matches existing pattern)
+  if (communityId) {
+    return `community-${communityId}`;
+  }
+  // Otherwise use user-specific channel
+  if (userId) {
+    return `discord-channels-${userId}`;
+  }
+  // Fallback to general channel
+  return 'discord-channels';
+};
+
 // Pusher service export
 export const pusherService = {
   trigger: triggerPusherEvent,
@@ -96,6 +120,8 @@ export const pusherService = {
   getPostDetailChannel,
   getChannelChannel,
   getCommunityChannelsChannel,
+  getDiscordChannelChannel,
+  getDiscordChannelsChannel,
 };
 
 export default pusher;
