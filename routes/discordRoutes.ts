@@ -7,6 +7,7 @@ import {
   createDiscordChannelInvite,
   getDiscordChannelMessages,
   sendDiscordChannelMessage,
+  sendDiscordChannelMessagePublic,
 } from '../controllers/channelController';
 
 
@@ -19,6 +20,7 @@ router.post('/discord/channels', authenticateToken, createDiscordChannel); // Cr
 router.post('/discord/channels/:channelId/invite', authenticateToken, createDiscordChannelInvite); // Create Discord channel invite link (WITH AUTH)
 router.get('/discord/channels/:channelId/messages', authenticateToken, getDiscordChannelMessages); // Get Discord channel messages (WITH AUTH)
 router.post('/discord/channels/:channelId/send-messages', authenticateToken, sendDiscordChannelMessage); // Send message to Discord channel (WITH AUTH)
+router.post('/discord/channels/:channelId/send-messages/public', sendDiscordChannelMessagePublic); // Send message to Discord channel (WITHOUT AUTH - Public)
 
 export default router;
 
