@@ -1,4 +1,5 @@
 import { Client, GatewayIntentBits, ChannelType, Guild, TextChannel, VoiceChannel, NewsChannel, BaseGuildTextChannel, BaseGuildVoiceChannel, Message, REST, Routes } from "discord.js";
+import { pusherService } from "./pusherService";
 
 class DiscordService {
     private applicationId: string;
@@ -6,6 +7,7 @@ class DiscordService {
     private botToken: string | null = null;
     private client: Client | null = null;
     private isReady: boolean = false;
+    private messageListenerSetup: boolean = false;
 
     constructor() {
         this.applicationId = process.env.DISCORD_APPLICATION_ID || "1443267521884061717";
@@ -50,6 +52,9 @@ class DiscordService {
             this.client.on("error", (error) => {
                 console.error("Discord client error:", error);
             });
+
+            // Setup message listener for receiving Discord messages
+            this.setupMessageListener();
         }
 
         // Login if not already logged in
@@ -648,6 +653,103 @@ class DiscordService {
     }
 
     /**
+     * Setup message listener for receiving Discord messages and triggering Pusher events
+     */
+    private setupMessageListener() {
+        if (this.messageListenerSetup || !this.client) {
+            return;
+        }
+
+        this.messageListenerSetup = true;
+
+        this.client.on("messageCreate", async (message: Message) => {
+            try {
+                // Ignore bot messages (to avoid infinite loops)
+                if (message.author.bot) {
+                    return;
+                }
+
+                // Only process messages from guild channels (not DMs)
+                if (!message.guild || !message.channel) {
+                    return;
+                }
+
+                // Check if channel is a text-based channel
+                if (!message.channel.isTextBased()) {
+                    return;
+                }
+
+                const channelId = message.channel.id;
+                const guildId = message.guild.id;
+
+                // Format message data similar to getChannelMessages response
+                const messageData = {
+                    id: message.id,
+                    content: message.content || '',
+                    author: {
+                        id: message.author.id,
+                        username: message.author.username,
+                        discriminator: message.author.discriminator || '0',
+                        avatar: message.author.avatar,
+                        bot: message.author.bot || false,
+                    },
+                    channelId: channelId,
+                    guildId: guildId,
+                    timestamp: message.createdTimestamp,
+                    editedTimestamp: message.editedTimestamp || null,
+                    attachments: message.attachments.map((att) => ({
+                        id: att.id,
+                        url: att.url,
+                        proxyUrl: att.proxyURL,
+                        filename: att.name,
+                        size: att.size,
+                        contentType: att.contentType,
+                    })),
+                    embeds: message.embeds.map((embed) => ({
+                        title: embed.title,
+                        description: embed.description,
+                        url: embed.url,
+                        color: embed.color,
+                        timestamp: embed.timestamp,
+                        fields: embed.fields || [],
+                    })),
+                    reactions: message.reactions.cache.map((reaction) => ({
+                        emoji: reaction.emoji.name || reaction.emoji.id || '',
+                        count: reaction.count || 0,
+                        me: reaction.me || false,
+                    })),
+                    mentions: {
+                        users: message.mentions.users.map((user) => ({
+                            id: user.id,
+                            username: user.username,
+                            discriminator: user.discriminator || '0',
+                        })),
+                        roles: message.mentions.roles.map((role) => ({
+                            id: role.id,
+                            name: role.name,
+                        })),
+                    },
+                    pinned: message.pinned || false,
+                    type: message.type || 0,
+                };
+
+                // Trigger Pusher event for received Discord message
+                const pusherChannel = pusherService.getDiscordChannelChannel(channelId);
+                await pusherService.trigger(pusherChannel, 'discord-message-received', {
+                    message: messageData,
+                    channelId: channelId,
+                });
+
+                console.log(`Discord message received and Pusher event triggered for channel: ${channelId}`);
+            } catch (error: any) {
+                console.error('Error handling Discord message and triggering Pusher event:', error);
+            }
+        });
+
+        console.log('Discord message listener setup complete');
+    }
+
+    /**
      * Disconnect the Discord client (cleanup)
      */
     public async disconnect() {
@@ -655,6 +757,7 @@ class DiscordService {
             this.client.destroy();
             this.client = null;
             this.isReady = false;
+            this.messageListenerSetup = false;
         }
     }
 }

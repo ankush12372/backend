@@ -1125,6 +1125,29 @@ export const createDiscordChannel = async (
       },
     });
 
+    // Trigger Pusher event for Discord channel creation
+    const pusherChannel = pusherService.getDiscordChannelsChannel(userId, communityId || undefined);
+    await pusherService.trigger(pusherChannel, 'discord-channel-created', {
+      discordChannel,
+      storedChannel: {
+        id: storedChannel.id,
+        discordChannelId: storedChannel.discordChannelId,
+        discordGuildId: storedChannel.discordGuildId,
+        name: storedChannel.name,
+        type: storedChannel.type,
+        categoryId: storedChannel.categoryId,
+        category: storedChannel.category,
+        communityId: storedChannel.communityId,
+        description: storedChannel.description,
+        emoji: storedChannel.emoji,
+        isPrivate: storedChannel.isPrivate,
+        memberLevel: storedChannel.memberLevel,
+        userId: storedChannel.userId,
+        user: storedChannel.user,
+        createdAt: storedChannel.createdAt,
+      },
+    });
+
     return res.status(201).json(
       successResponse('Discord channel created successfully', {
         discordChannel,
@@ -1316,6 +1339,13 @@ export const sendDiscordChannelMessage = async (
     const message = await discordService.sendChannelMessage(channelId, content || '', {
       embeds,
       replyTo,
+    });
+
+    // Trigger Pusher event for Discord message sent
+    const pusherChannel = pusherService.getDiscordChannelChannel(channelId);
+    await pusherService.trigger(pusherChannel, 'discord-message-sent', {
+      message,
+      channelId,
     });
 
     return res.status(201).json(
