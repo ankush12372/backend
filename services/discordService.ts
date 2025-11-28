@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, ChannelType, Guild, TextChannel, VoiceChannel, NewsChannel, BaseGuildTextChannel, BaseGuildVoiceChannel, Message, REST, Routes } from "discord.js";
+import { Client, GatewayIntentBits, ChannelType, Guild, TextChannel, VoiceChannel, NewsChannel, BaseGuildTextChannel, BaseGuildVoiceChannel, Message, REST, Routes, PermissionFlagsBits, PermissionOverwriteOptions, WebhookClient } from "discord.js";
 import { pusherService } from "./pusherService";
 
 class DiscordService {
@@ -8,6 +8,8 @@ class DiscordService {
     private client: Client | null = null;
     private isReady: boolean = false;
     private messageListenerSetup: boolean = false;
+    private memberJoinListenerSetup: boolean = false;
+    private inviteToRoleMap: Map<string, string> = new Map(); // Maps invite codes to role IDs
 
     constructor() {
         this.applicationId = process.env.DISCORD_APPLICATION_ID || "1443267521884061717";
@@ -55,6 +57,8 @@ class DiscordService {
 
             // Setup message listener for receiving Discord messages
             this.setupMessageListener();
+            // Setup member join listener for auto-assigning roles
+            this.setupMemberJoinListener();
         }
 
         // Login if not already logged in
@@ -102,6 +106,7 @@ class DiscordService {
      * Create a text channel in a Discord server
      * @param guildId - Discord Server (Guild) ID
      * @param channelData - Channel creation data
+     * @param restrictToChannelOnly - If true, restricts channel access so only this channel is visible to new members
      */
     public async createTextChannel(
         guildId: string,
@@ -111,7 +116,8 @@ class DiscordService {
             parentId?: string; // Category ID
             nsfw?: boolean;
             rateLimitPerUser?: number;
-        }
+        },
+        restrictToChannelOnly: boolean = false
     ) {
         if (!guildId) {
             throw new Error("Discord Guild (Server) ID is required");
@@ -129,6 +135,42 @@ class DiscordService {
                 rateLimitPerUser: channelData.rateLimitPerUser || 0,
             });
 
+            // Set up permission overwrites if channel should be restricted
+            if (restrictToChannelOnly && 'permissionOverwrites' in channel) {
+                // Deny @everyone role access to this channel
+                // This ensures new members won't see it unless they have a specific role
+                await channel.permissionOverwrites.edit(guild.roles.everyone.id, {
+                    ViewChannel: false,
+                    SendMessages: false,
+                    ReadMessageHistory: false,
+                });
+            }
+
+            // If restricted, create a role for this channel and grant access
+            let channelRole = null;
+            if (restrictToChannelOnly && 'permissionOverwrites' in channel) {
+                try {
+                    // Create a role for this specific channel
+                    channelRole = await guild.roles.create({
+                        name: `${channelData.name}-access`,
+                        mentionable: false,
+                        reason: `Role for accessing channel: ${channelData.name}`
+                    });
+
+                    // Grant the role access to this channel
+                    await channel.permissionOverwrites.edit(channelRole.id, {
+                        ViewChannel: true,
+                        SendMessages: true,
+                        ReadMessageHistory: true,
+                    });
+
+                    console.log(`Created role ${channelRole.name} for channel ${channel.name}`);
+                } catch (roleError: any) {
+                    console.error("Error creating channel role:", roleError.message);
+                    // Continue even if role creation fails
+                }
+            }
+
             // Convert to API-like format for consistency
             return {
                 id: channel.id,
@@ -140,6 +182,9 @@ class DiscordService {
                 nsfw: channel.nsfw || false,
                 rate_limit_per_user: (channel as TextChannel).rateLimitPerUser,
                 parent_id: channel.parentId,
+                roleId: channelRole?.id || null,
+                roleName: channelRole?.name || null,
+                isRestricted: restrictToChannelOnly,
             };
         } catch (error: any) {
             console.error("Error creating Discord text channel:", error.message);
@@ -404,6 +449,36 @@ class DiscordService {
                 );
             }
 
+            const guild = channel.guild;
+            const everyoneRole = guild.roles.everyone;
+            
+            // Check if channel is already restricted
+            const channelPermissions = channel.permissionsFor(everyoneRole);
+            const isRestricted = channelPermissions && !channelPermissions.has(PermissionFlagsBits.ViewChannel);
+
+            // If channel is not restricted, restrict it now and create role
+            let channelRole = null;
+            if (!isRestricted && 'permissionOverwrites' in channel) {
+                // Restrict the channel first
+                await this.restrictChannelToRole(channelId);
+                
+                // Find the role we just created
+                const roles = await guild.roles.fetch();
+                const channelName = 'name' in channel ? channel.name : 'channel';
+                channelRole = roles.find(role => 
+                    role.name.toLowerCase().includes(channelName.toLowerCase()) && 
+                    role.name.toLowerCase().includes('access')
+                );
+            } else if (isRestricted) {
+                // Channel is already restricted, find existing role
+                const roles = await guild.roles.fetch();
+                const channelName = 'name' in channel ? channel.name : 'channel';
+                channelRole = roles.find(role => 
+                    role.name.toLowerCase().includes(channelName.toLowerCase()) && 
+                    role.name.toLowerCase().includes('access')
+                );
+            }
+
             // Create invite with options - use the channel directly since we verified it has createInvite
             const invite = await (channel as any).createInvite({
                 maxAge: inviteData?.maxAge ?? 86400, // Default: 24 hours
@@ -411,6 +486,12 @@ class DiscordService {
                 temporary: inviteData?.temporary ?? false,
                 unique: inviteData?.unique ?? true,
             });
+
+            // Store invite code to role mapping for auto-assignment
+            if (channelRole) {
+                this.inviteToRoleMap.set(invite.code, channelRole.id);
+                console.log(`Mapped invite ${invite.code} to role ${channelRole.name} (${channelRole.id})`);
+            }
 
             return {
                 code: invite.code,
@@ -427,10 +508,134 @@ class DiscordService {
                 temporary: invite.temporary,
                 createdAt: invite.createdAt,
                 expiresAt: invite.expiresAt,
+                isRestricted: isRestricted,
+                channelRoleId: channelRole?.id || null,
+                channelRoleName: channelRole?.name || null,
+                note: channelRole 
+                    ? `Channel is restricted. Users joining via this invite will automatically receive the "${channelRole.name}" role and can only see this channel.`
+                    : isRestricted
+                    ? 'This channel is restricted. Users joining via this invite may not have access to this channel.'
+                    : 'Channel is public. Users joining via this invite will see all channels they have permission to access.'
             };
         } catch (error: any) {
             console.error("Error creating Discord channel invite:", error.message);
             throw new Error(error.message || "Failed to create Discord channel invite");
+        }
+    }
+
+    /**
+     * Restrict a channel so only specific role can access it
+     * This makes the channel invisible to @everyone and only accessible via a specific role
+     * @param channelId - Discord Channel ID
+     * @param roleName - Optional role name (defaults to "{channel-name}-access")
+     * @returns Created role information
+     */
+    public async restrictChannelToRole(
+        channelId: string,
+        roleName?: string
+    ) {
+        if (!channelId) {
+            throw new Error("Discord Channel ID is required");
+        }
+
+        try {
+            const client = await this.initializeClient();
+            const channel = await client.channels.fetch(channelId);
+
+            if (!channel) {
+                throw new Error(`Channel with ID ${channelId} not found`);
+            }
+
+            if (!('guild' in channel) || !channel.guild) {
+                throw new Error(`Channel ${channelId} is not a guild channel.`);
+            }
+
+            if (!('permissionOverwrites' in channel)) {
+                throw new Error(`Channel ${channelId} does not support permission overwrites.`);
+            }
+
+            const guild = channel.guild;
+            const everyoneRole = guild.roles.everyone;
+            const channelName = 'name' in channel ? channel.name : 'channel';
+
+            // Deny @everyone access to this channel
+            await channel.permissionOverwrites.edit(everyoneRole.id, {
+                ViewChannel: false,
+                SendMessages: false,
+                ReadMessageHistory: false,
+            });
+
+            // Create or find role for this channel
+            const finalRoleName = roleName || `${channelName}-access`;
+            let channelRole = guild.roles.cache.find(role => role.name === finalRoleName);
+
+            if (!channelRole) {
+                channelRole = await guild.roles.create({
+                    name: finalRoleName,
+                    mentionable: false,
+                    reason: `Role for accessing restricted channel: ${channelName}`
+                });
+            }
+
+            // Grant the role access to this channel
+            if ('permissionOverwrites' in channel) {
+                await channel.permissionOverwrites.edit(channelRole.id, {
+                    ViewChannel: true,
+                    SendMessages: true,
+                    ReadMessageHistory: true,
+                });
+            }
+
+            return {
+                channelId: channel.id,
+                channelName: channelName,
+                roleId: channelRole.id,
+                roleName: channelRole.name,
+                message: `Channel "${channelName}" is now restricted. Only users with role "${channelRole.name}" can access it.`
+            };
+        } catch (error: any) {
+            console.error("Error restricting Discord channel:", error.message);
+            throw new Error(error.message || "Failed to restrict Discord channel");
+        }
+    }
+
+    /**
+     * Assign a channel-specific role to a user
+     * This gives the user access to a restricted channel
+     * @param guildId - Discord Guild (Server) ID
+     * @param userId - Discord User ID
+     * @param roleId - Role ID to assign
+     */
+    public async assignChannelRoleToUser(
+        guildId: string,
+        userId: string,
+        roleId: string
+    ) {
+        if (!guildId || !userId || !roleId) {
+            throw new Error("Guild ID, User ID, and Role ID are required");
+        }
+
+        try {
+            const guild = await this.getGuild(guildId);
+            const member = await guild.members.fetch(userId);
+            const role = await guild.roles.fetch(roleId);
+
+            if (!role) {
+                throw new Error(`Role with ID ${roleId} not found`);
+            }
+
+            await member.roles.add(role);
+
+            return {
+                success: true,
+                userId: userId,
+                roleId: roleId,
+                roleName: role.name,
+                message: `Role "${role.name}" assigned to user`
+            };
+        } catch (error: any) {
+            console.error("Error assigning role to user:", error.message);
+            throw new Error(error.message || "Failed to assign role to user");
         }
     }
 
@@ -653,6 +858,164 @@ class DiscordService {
     }
 
     /**
+     * Create or get a webhook for a channel
+     * Webhooks allow sending messages with custom usernames and avatars
+     * @param channelId - Discord Channel ID
+     * @returns Webhook URL
+     */
+    public async createOrGetWebhook(channelId: string): Promise<string> {
+        if (!channelId) {
+            throw new Error("Discord Channel ID is required");
+        }
+
+        try {
+            const client = await this.initializeClient();
+            const channel = await client.channels.fetch(channelId);
+
+            if (!channel) {
+                throw new Error(`Channel with ID ${channelId} not found`);
+            }
+
+            if (!('guild' in channel) || !channel.guild) {
+                throw new Error(`Channel ${channelId} is not a guild channel.`);
+            }
+
+            // Check if channel supports webhooks
+            if (!('createWebhook' in channel)) {
+                throw new Error(`Channel ${channelId} does not support webhooks.`);
+            }
+
+            // Check bot permissions before attempting webhook creation
+            const botMember = await channel.guild.members.fetch(client.user!.id);
+            const botPermissions = channel.permissionsFor(botMember);
+            
+            if (!botPermissions?.has(PermissionFlagsBits.ManageWebhooks)) {
+                throw new Error(
+                    "Bot missing 'Manage Webhooks' permission. " +
+                    "Please grant the bot 'Manage Webhooks' permission in the Discord server/channel settings. " +
+                    "Server Settings > Integrations > Bots > [Your Bot] > Permissions"
+                );
+            }
+
+            // Fetch existing webhooks for this channel
+            const webhooks = await channel.fetchWebhooks();
+            
+            // Find existing webhook or create new one
+            let webhook = webhooks.find(w => w.name === 'HubPilot Webhook');
+            
+            if (!webhook) {
+                try {
+                    webhook = await channel.createWebhook({
+                        name: 'HubPilot Webhook',
+                        reason: 'Webhook for sending messages with custom usernames'
+                    });
+                } catch (createError: any) {
+                    if (createError.code === 50013 || createError.message?.includes('Missing Permissions')) {
+                        throw new Error(
+                            "Missing Permissions: Bot needs 'Manage Webhooks' permission. " +
+                            "Go to Server Settings > Integrations > Bots > [Your Bot] > Permissions and enable 'Manage Webhooks'."
+                        );
+                    }
+                    throw createError;
+                }
+            }
+
+            return webhook.url;
+        } catch (error: any) {
+            console.error("Error creating/getting webhook:", error.message);
+            // Provide helpful error message
+            if (error.message.includes('Missing Permissions') || error.code === 50013) {
+                throw new Error(
+                    "Missing Permissions: The bot needs 'Manage Webhooks' permission to send messages with custom usernames. " +
+                    "Please grant this permission in Discord: Server Settings > Integrations > Bots > [Your Bot] > Permissions > Enable 'Manage Webhooks'"
+                );
+            }
+            throw new Error(error.message || "Failed to create/get webhook");
+        }
+    }
+
+    /**
+     * Send a message to Discord channel using webhook (allows custom username)
+     * @param channelId - Discord Channel ID
+     * @param content - Message content
+     * @param authorName - Custom username to display (instead of bot name)
+     * @param authorAvatar - Optional custom avatar URL
+     * @param options - Optional message options (embeds, files, etc.)
+     */
+    public async sendChannelMessageViaWebhook(
+        channelId: string,
+        content: string,
+        authorName: string,
+        authorAvatar?: string,
+        options?: {
+            embeds?: any[];
+            files?: any[];
+        }
+    ) {
+        if (!channelId) {
+            throw new Error("Discord Channel ID is required");
+        }
+
+        if (!content && !options?.embeds && !options?.files) {
+            throw new Error("Message content, embeds, or files are required");
+        }
+
+        if (!authorName) {
+            throw new Error("Author name is required for webhook messages");
+        }
+
+        try {
+            // Get or create webhook for this channel
+            const webhookUrl = await this.createOrGetWebhook(channelId);
+            const webhook = new WebhookClient({ url: webhookUrl });
+
+            // Send message via webhook with custom username
+            const message = await webhook.send({
+                content: content || undefined,
+                username: authorName,
+                avatarURL: authorAvatar || undefined,
+                embeds: options?.embeds || undefined,
+                files: options?.files || undefined,
+            });
+
+            // Format response similar to regular message
+            return {
+                id: message.id,
+                content: message.content || '',
+                author: {
+                    id: message.author?.id || 'webhook',
+                    username: authorName,
+                    discriminator: '0',
+                    avatar: authorAvatar || null,
+                    bot: false,
+                },
+                channelId: channelId,
+                guildId: (message as any).guild_id || null,
+                timestamp: message.timestamp ? new Date(message.timestamp).getTime() : Date.now(),
+                editedTimestamp: null,
+                attachments: (message.attachments || []).map((att: any) => ({
+                    id: att.id,
+                    url: att.url,
+                    proxyUrl: att.proxy_url,
+                    filename: att.filename,
+                    size: att.size,
+                    contentType: att.content_type,
+                })),
+                embeds: message.embeds || [],
+                mentions: {
+                    users: [],
+                    roles: [],
+                },
+                pinned: false,
+                type: 0,
+            };
+        } catch (error: any) {
+            console.error("Error sending Discord channel message via webhook:", error.message);
+            throw new Error(error.message || "Failed to send Discord channel message via webhook");
+        }
+    }
+
+    /**
      * Setup message listener for receiving Discord messages and triggering Pusher events
      */
     private setupMessageListener() {
@@ -750,6 +1113,86 @@ class DiscordService {
     }
 
     /**
+     * Setup member join listener for auto-assigning channel roles
+     */
+    private setupMemberJoinListener() {
+        if (this.memberJoinListenerSetup || !this.client) {
+            return;
+        }
+
+        this.memberJoinListenerSetup = true;
+
+        // Track invites before member joins
+        const inviteCache = new Map<string, number>();
+
+        this.client.on("guildMemberAdd", async (member) => {
+            try {
+                const guild = member.guild;
+                
+                // Fetch all invites to see which one was used
+                const invites = await guild.invites.fetch();
+                
+                // Compare with cached invites to find which one was used
+                let usedInvite = null;
+                for (const [code, invite] of invites) {
+                    const cachedUses = inviteCache.get(code) || 0;
+                    if (invite.uses && invite.uses > cachedUses) {
+                        usedInvite = invite;
+                        inviteCache.set(code, invite.uses);
+                        break;
+                    }
+                }
+
+                // Update cache
+                invites.forEach((invite, code) => {
+                    inviteCache.set(code, invite.uses || 0);
+                });
+
+                // If we found the invite and it's mapped to a role, assign the role
+                if (usedInvite && usedInvite.code) {
+                    const roleId = this.inviteToRoleMap.get(usedInvite.code);
+                    if (roleId) {
+                        try {
+                            const role = await guild.roles.fetch(roleId);
+                            if (role) {
+                                await member.roles.add(role);
+                                console.log(`Assigned role ${role.name} to ${member.user.tag} via invite ${usedInvite.code}`);
+                            }
+                        } catch (roleError: any) {
+                            console.error(`Error assigning role to member: ${roleError.message}`);
+                        }
+                    }
+                }
+            } catch (error: any) {
+                console.error('Error handling member join:', error);
+            }
+        });
+
+        // Initialize invite cache on ready
+        this.client.once("ready", async () => {
+            try {
+                const guilds = await this.client!.guilds.fetch();
+                for (const [guildId, oauthGuild] of guilds) {
+                    try {
+                        const guild = await oauthGuild.fetch();
+                        const invites = await guild.invites.fetch();
+                        invites.forEach((invite: any, code: string) => {
+                            inviteCache.set(code, invite.uses || 0);
+                        });
+                    } catch (error) {
+                        // Ignore errors for individual guilds
+                    }
+                }
+                console.log('Discord invite cache initialized');
+            } catch (error) {
+                console.error('Error initializing invite cache:', error);
+            }
+        });
+
+        console.log('Discord member join listener setup complete');
+    }
+
+    /**
      * Disconnect the Discord client (cleanup)
      */
     public async disconnect() {
@@ -758,6 +1201,8 @@ class DiscordService {
             this.client = null;
             this.isReady = false;
             this.messageListenerSetup = false;
+            this.memberJoinListenerSetup = false;
+            this.inviteToRoleMap.clear();
         }
     }
 }

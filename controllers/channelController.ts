@@ -1036,7 +1036,8 @@ export const createDiscordChannel = async (
       communityId,
       description,
       emoji,
-      memberLevel
+      memberLevel,
+      restrictToChannelOnly // If true, restricts channel so only this channel is visible
     } = req.body;
 
     // Use guildId from request body, or fall back to environment variable
@@ -1056,13 +1057,17 @@ export const createDiscordChannel = async (
     switch (type) {
       case 'text':
       case '0':
-        discordChannel = await discordService.createTextChannel(targetGuildId, {
-          name,
-          topic,
-          parentId: categoryId || undefined,
-          nsfw: false,
-          rateLimitPerUser: rateLimitPerUser || 0,
-        });
+        discordChannel = await discordService.createTextChannel(
+          targetGuildId, 
+          {
+            name,
+            topic,
+            parentId: categoryId || undefined,
+            nsfw: false,
+            rateLimitPerUser: rateLimitPerUser || 0,
+          },
+          restrictToChannelOnly || false
+        );
         break;
 
       case 'voice':
@@ -1087,13 +1092,17 @@ export const createDiscordChannel = async (
 
       default:
         // Default to text channel
-        discordChannel = await discordService.createTextChannel(targetGuildId, {
-          name,
-          topic,
-          parentId: categoryId || undefined,
-          nsfw: false,
-          rateLimitPerUser: rateLimitPerUser || 0,
-        });
+        discordChannel = await discordService.createTextChannel(
+          targetGuildId, 
+          {
+            name,
+            topic,
+            parentId: categoryId || undefined,
+            nsfw: false,
+            rateLimitPerUser: rateLimitPerUser || 0,
+          },
+          restrictToChannelOnly || false
+        );
     }
 
     // Store Discord channel in database linked to user
@@ -1172,6 +1181,12 @@ export const createDiscordChannel = async (
         channelName: discordChannel.name,
         channelType: discordChannel.type,
         guildId: discordChannel.guild_id,
+        isRestricted: (discordChannel as any).isRestricted || false,
+        roleId: (discordChannel as any).roleId || null,
+        roleName: (discordChannel as any).roleName || null,
+        note: (discordChannel as any).isRestricted && (discordChannel as any).roleId
+          ? `Channel is restricted. Users joining via invite will need role "${(discordChannel as any).roleName}" to access this channel.`
+          : null
       })
     );
   } catch (error: any) {
@@ -1355,6 +1370,95 @@ export const sendDiscordChannelMessage = async (
     );
   } catch (error: any) {
     console.error('Error sending Discord channel message:', error);
+    return res.status(500).json(errorResponse(error.message || 'Failed to send Discord channel message'));
+  }
+};
+
+// Send message to Discord channel (WITHOUT AUTHENTICATION - Public)
+// Note: This allows anyone to send messages. Consider adding rate limiting or channel-specific API keys
+export const sendDiscordChannelMessagePublic = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { channelId } = req.params;
+    const { content, embeds, replyTo, authorName } = req.body;
+
+    if (!channelId) {
+      return res.status(400).json(errorResponse('Discord Channel ID is required'));
+    }
+
+    if (!content && !embeds) {
+      return res.status(400).json(errorResponse('Message content or embeds are required'));
+    }
+
+    // Use webhook to send message with custom author name
+    // This allows the message to appear with the authorName instead of "hubpilot"
+    // If webhook fails (missing permissions), fallback to regular bot message with authorName prefix
+    let message;
+    try {
+      message = await discordService.sendChannelMessageViaWebhook(
+        channelId,
+        content || '',
+        authorName || 'Guest',
+        undefined, // Optional: can add avatar URL later
+        {
+          embeds,
+        }
+      );
+    } catch (webhookError: any) {
+      // Fallback: If webhook fails (usually due to missing permissions), use regular bot message
+      // with authorName as prefix
+      console.warn('Webhook failed, using fallback:', webhookError.message);
+      const messageContent = authorName 
+        ? `**[${authorName}]** ${content || ''}`
+        : content || '';
+      
+      message = await discordService.sendChannelMessage(channelId, messageContent, {
+        embeds,
+        replyTo,
+      });
+      
+      // Note in response that webhook wasn't used
+      // Still trigger Pusher event
+      const pusherChannel = pusherService.getDiscordChannelChannel(channelId);
+      await pusherService.trigger(pusherChannel, 'discord-message-sent', {
+        message,
+        channelId,
+        isAnonymous: true,
+        authorName: authorName || 'Guest',
+      });
+      
+      return res.status(201).json(
+        successResponse('Message sent to Discord channel successfully (using fallback method)', {
+          message,
+          isAnonymous: true,
+          authorName: authorName || 'Guest',
+          note: 'Webhook unavailable. Message sent via bot with author name prefix. Grant "Manage Webhooks" permission to use custom usernames.',
+          webhookError: webhookError.message
+        })
+      );
+    }
+
+    // Trigger Pusher event for Discord message sent
+    const pusherChannel = pusherService.getDiscordChannelChannel(channelId);
+    await pusherService.trigger(pusherChannel, 'discord-message-sent', {
+      message,
+      channelId,
+      isAnonymous: true,
+      authorName: authorName || 'Guest',
+    });
+
+    return res.status(201).json(
+      successResponse('Message sent to Discord channel successfully', {
+        message,
+        isAnonymous: true,
+        authorName: authorName || 'Guest',
+      })
+    );
+  } catch (error: any) {
+    console.error('Error sending Discord channel message (public):', error);
     return res.status(500).json(errorResponse(error.message || 'Failed to send Discord channel message'));
   }
 };
