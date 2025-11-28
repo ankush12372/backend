@@ -83,6 +83,7 @@ model Community {
   members            CommunityMember[]
   events             Event[]
   posts              Post[]
+  discordChannels    DiscordChannel[]
 
   @@index([creatorId])
   @@index([isDefaultCommunity])
@@ -423,13 +424,21 @@ model DiscordChannel {
   topic           String?
   categoryId      String?  @map("category_id") @db.VarChar(100)
   userId          String   @map("user_id")
+  category        String?  @db.VarChar(100)
+  communityId     String?  @map("community_id")
+  description     String?
+  emoji           String?  @db.VarChar(20)
+  isPrivate       Boolean  @default(false) @map("is_private")
+  memberLevel     String?  @map("member_level") @db.VarChar(50)
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
   user            User     @relation("DiscordChannelCreator", fields: [userId], references: [id], onDelete: Cascade)
+  community       Community? @relation(fields: [communityId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([discordChannelId])
   @@index([discordGuildId])
+  @@index([communityId])
   @@map("discord_channels")
 }
 

@@ -1022,7 +1022,22 @@ export const createDiscordChannel = async (
       return res.status(401).json(errorResponse('Unauthorized'));
     }
 
-    const { guildId, name, type, topic, categoryId, isPrivate, rateLimitPerUser, bitrate, userLimit } = req.body;
+    const { 
+      guildId, 
+      name, 
+      type, 
+      topic, 
+      categoryId, 
+      isPrivate, 
+      rateLimitPerUser, 
+      bitrate, 
+      userLimit,
+      category,
+      communityId,
+      description,
+      emoji,
+      memberLevel
+    } = req.body;
 
     // Use guildId from request body, or fall back to environment variable
     const targetGuildId = guildId || process.env.DISCORD_GUILD_ID;
@@ -1086,10 +1101,16 @@ export const createDiscordChannel = async (
       data: {
         discordChannelId: discordChannel.id,
         discordGuildId: targetGuildId,
-        name: discordChannel.name,
+        name: name || discordChannel.name,
         type: type || 'text',
         topic: topic || null,
         categoryId: categoryId || null,
+        category: category || null,
+        communityId: communityId || null,
+        description: description || null,
+        emoji: emoji || null,
+        isPrivate: isPrivate !== undefined ? isPrivate : false,
+        memberLevel: memberLevel || null,
         userId: userId,
       },
       include: {
@@ -1114,6 +1135,12 @@ export const createDiscordChannel = async (
           name: storedChannel.name,
           type: storedChannel.type,
           categoryId: storedChannel.categoryId,
+          category: storedChannel.category,
+          communityId: storedChannel.communityId,
+          description: storedChannel.description,
+          emoji: storedChannel.emoji,
+          isPrivate: storedChannel.isPrivate,
+          memberLevel: storedChannel.memberLevel,
           userId: storedChannel.userId,
           user: storedChannel.user,
           createdAt: storedChannel.createdAt,

@@ -189,6 +189,7 @@ class DiscordService {
     }
 
     /**
+     * 
      * Create an announcement channel in a Discord server
      * @param guildId - Discord Server (Guild) ID
      * @param channelData - Announcement channel creation data
@@ -230,6 +231,7 @@ class DiscordService {
             throw new Error(error.message || "Failed to create Discord announcement channel");
         }
     }
+    
 
     /**
      * Delete a Discord channel
