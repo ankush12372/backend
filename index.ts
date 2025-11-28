@@ -7,6 +7,7 @@ import { errorHandler } from './middleware/errorHandler';
 import prisma from './config/database';
 import { setupScheduledTasks } from './utils/scheduler';
 import routes from './routes/index';
+import discordService from './services/discordService';
 
 // Load environment variables
 dotenv.config();
@@ -51,5 +52,28 @@ const startServer = async () => {
     process.exit(1);
   }
 };
+
+// Graceful shutdown
+process.on('SIGINT', async () => {
+  console.log('\n⚠️  Shutting down gracefully...');
+  try {
+    await discordService.disconnect();
+  } catch (error) {
+    console.error('Error disconnecting Discord service:', error);
+  }
+  await prisma.$disconnect();
+  process.exit(0);
+});
+
+process.on('SIGTERM', async () => {
+  console.log('\n⚠️  Shutting down gracefully...');
+  try {
+    await discordService.disconnect();
+  } catch (error) {
+    console.error('Error disconnecting Discord service:', error);
+  }
+  await prisma.$disconnect();
+  process.exit(0);
+});
 
 startServer();

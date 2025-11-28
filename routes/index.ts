@@ -9,6 +9,7 @@ import eventRoutes from './eventRoutes';
 import lessionRoutes from './lessionRoutes';
 import adminRoutes from './adminRoutes';
 import channelRoutes from './channelRoutes';
+import discordRoutes from './discordRoutes';
 
 const app = express();
 
@@ -22,6 +23,7 @@ app.use('/events', eventRoutes);
 app.use('/lessions',lessionRoutes);
 app.use('/admin', adminRoutes);
 app.use('/channels', channelRoutes);
+app.use('/', discordRoutes); // Discord routes without authentication
 
 export default app;
 

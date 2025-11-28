@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { PrismaClient } from '../prisma/generated/prisma';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
 import { pusherService } from '../services/pusherService';
+import discordService from '../services/discordService';
 
 const prisma = new PrismaClient();
 
@@ -1006,5 +1007,324 @@ export const removeReaction = async (
   } catch (error) {
     console.error('Error removing reaction:', error);
     next(error);
+  }
+};
+
+// Create channel directly on Discord (WITH AUTHENTICATION - stores user info)
+export const createDiscordChannel = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json(errorResponse('Unauthorized'));
+    }
+
+    const { 
+      guildId, 
+      name, 
+      type, 
+      topic, 
+      categoryId, 
+      isPrivate, 
+      rateLimitPerUser, 
+      bitrate, 
+      userLimit,
+      category,
+      communityId,
+      description,
+      emoji,
+      memberLevel
+    } = req.body;
+
+    // Use guildId from request body, or fall back to environment variable
+    const targetGuildId = guildId || process.env.DISCORD_GUILD_ID;
+
+    if (!targetGuildId) {
+      return res.status(400).json(errorResponse('Discord Guild (Server) ID is required. Either provide it in the request body or set DISCORD_GUILD_ID in environment variables.'));
+    }
+
+    if (!name) {
+      return res.status(400).json(errorResponse('Channel name is required'));
+    }
+
+    let discordChannel;
+
+    // Create channel based on type
+    switch (type) {
+      case 'text':
+      case '0':
+        discordChannel = await discordService.createTextChannel(targetGuildId, {
+          name,
+          topic,
+          parentId: categoryId || undefined,
+          nsfw: false,
+          rateLimitPerUser: rateLimitPerUser || 0,
+        });
+        break;
+
+      case 'voice':
+      case '2':
+        discordChannel = await discordService.createVoiceChannel(targetGuildId, {
+          name,
+          parentId: categoryId || undefined,
+          bitrate: bitrate || 64000,
+          userLimit: userLimit || 0,
+        });
+        break;
+
+        
+      case 'announcement':
+      case '5':
+        discordChannel = await discordService.createAnnouncementChannel(targetGuildId, {
+          name,
+          topic,
+          parentId: categoryId || undefined,
+        });
+        break;
+
+      default:
+        // Default to text channel
+        discordChannel = await discordService.createTextChannel(targetGuildId, {
+          name,
+          topic,
+          parentId: categoryId || undefined,
+          nsfw: false,
+          rateLimitPerUser: rateLimitPerUser || 0,
+        });
+    }
+
+    // Store Discord channel in database linked to user
+    const storedChannel = await prisma.discordChannel.create({
+      data: {
+        discordChannelId: discordChannel.id,
+        discordGuildId: targetGuildId,
+        name: name || discordChannel.name,
+        type: type || 'text',
+        topic: topic || null,
+        categoryId: categoryId || null,
+        category: category || null,
+        communityId: communityId || null,
+        description: description || null,
+        emoji: emoji || null,
+        isPrivate: isPrivate !== undefined ? isPrivate : false,
+        memberLevel: memberLevel || null,
+        userId: userId,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            avatarUrl: true,
+          },
+        },
+      },
+    });
+
+    return res.status(201).json(
+      successResponse('Discord channel created successfully', {
+        discordChannel,
+        storedChannel: {
+          id: storedChannel.id,
+          discordChannelId: storedChannel.discordChannelId,
+          discordGuildId: storedChannel.discordGuildId,
+          name: storedChannel.name,
+          type: storedChannel.type,
+          categoryId: storedChannel.categoryId,
+          category: storedChannel.category,
+          communityId: storedChannel.communityId,
+          description: storedChannel.description,
+          emoji: storedChannel.emoji,
+          isPrivate: storedChannel.isPrivate,
+          memberLevel: storedChannel.memberLevel,
+          userId: storedChannel.userId,
+          user: storedChannel.user,
+          createdAt: storedChannel.createdAt,
+        },
+        channelId: discordChannel.id,
+        channelName: discordChannel.name,
+        channelType: discordChannel.type,
+        guildId: discordChannel.guild_id,
+      })
+    );
+  } catch (error: any) {
+    console.error('Error creating Discord channel:', error);
+    return res.status(500).json(errorResponse(error.message || 'Failed to create Discord channel'));
+  }
+};
+
+// Get all Discord channels (WITH AUTHENTICATION REQUIRED)
+export const getAllDiscordChannels = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    // Use guildId from environment variable only
+    const guildId = process.env.DISCORD_GUILD_ID;
+
+    if (!guildId) {
+      return res.status(400).json(errorResponse('Discord Guild (Server) ID is required. Please set DISCORD_GUILD_ID in environment variables.'));
+    }
+
+    const channels = await discordService.listChannels(guildId);
+
+    return res.status(200).json(
+      successResponse('Discord channels retrieved successfully', {
+        channels,
+        count: channels.length,
+        guildId,
+      })
+    );
+  } catch (error: any) {
+    console.error('Error fetching Discord channels:', error);
+    return res.status(500).json(errorResponse(error.message || 'Failed to fetch Discord channels'));
+  }
+};
+
+// Get Discord channels created by authenticated user (WITH AUTHENTICATION REQUIRED)
+export const getUserDiscordChannels = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json(errorResponse('Unauthorized'));
+    }
+
+    // Get all Discord channels created by this user
+    const discordChannels = await prisma.discordChannel.findMany({
+      where: {
+        userId: userId,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            avatarUrl: true,
+          },
+        },
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+
+    return res.status(200).json(
+      successResponse('User Discord channels retrieved successfully', {
+        channels: discordChannels,
+        count: discordChannels.length,
+        userId: userId,
+      })
+    );
+  } catch (error: any) {
+    console.error('Error fetching user Discord channels:', error);
+    return res.status(500).json(errorResponse(error.message || 'Failed to fetch user Discord channels'));
+  }
+};
+
+// Create Discord channel invite link (WITH AUTHENTICATION REQUIRED)
+export const createDiscordChannelInvite = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { channelId } = req.params;
+    const { maxAge, maxUses, temporary, unique } = req.body;
+
+    if (!channelId) {
+      return res.status(400).json(errorResponse('Discord Channel ID is required'));
+    }
+
+    const invite = await discordService.createChannelInvite(channelId, {
+      maxAge: maxAge ? parseInt(maxAge) : undefined,
+      maxUses: maxUses ? parseInt(maxUses) : undefined,
+      temporary: temporary !== undefined ? temporary : undefined,
+      unique: unique !== undefined ? unique : undefined,
+    });
+
+    return res.status(201).json(
+      successResponse('Discord channel invite created successfully', {
+        invite,
+        inviteLink: invite.url,
+        inviteCode: invite.code,
+      })
+    );
+  } catch (error: any) {
+    console.error('Error creating Discord channel invite:', error);
+    return res.status(500).json(errorResponse(error.message || 'Failed to create Discord channel invite'));
+  }
+};
+
+// Get Discord channel messages (WITH AUTHENTICATION REQUIRED)
+export const getDiscordChannelMessages = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { channelId } = req.params;
+    const { limit, before, after } = req.query;
+
+    if (!channelId) {
+      return res.status(400).json(errorResponse('Discord Channel ID is required'));
+    }
+
+    const messages = await discordService.getChannelMessages(
+      channelId,
+      limit ? parseInt(limit as string) : 50,
+      before as string | undefined,
+      after as string | undefined
+    );
+
+    return res.status(200).json(
+      successResponse('Discord channel messages retrieved successfully', messages)
+    );
+  } catch (error: any) {
+    console.error('Error fetching Discord channel messages:', error);
+    return res.status(500).json(errorResponse(error.message || 'Failed to fetch Discord channel messages'));
+  }
+};
+
+// Send message to Discord channel (WITH AUTHENTICATION REQUIRED)
+export const sendDiscordChannelMessage = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { channelId } = req.params;
+    const { content, embeds, replyTo } = req.body;
+
+    if (!channelId) {
+      return res.status(400).json(errorResponse('Discord Channel ID is required'));
+    }
+
+    if (!content && !embeds) {
+      return res.status(400).json(errorResponse('Message content or embeds are required'));
+    }
+
+    const message = await discordService.sendChannelMessage(channelId, content || '', {
+      embeds,
+      replyTo,
+    });
+
+    return res.status(201).json(
+      successResponse('Message sent to Discord channel successfully', {
+        message,
+      })
+    );
+  } catch (error: any) {
+    console.error('Error sending Discord channel message:', error);
+    return res.status(500).json(errorResponse(error.message || 'Failed to send Discord channel message'));
   }
 };
