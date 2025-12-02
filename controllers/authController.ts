@@ -925,7 +925,7 @@ export const me = async (req: Request, res: Response) => {
         termsAccepted: true,
         role: true,
         location: true,
-        occupation: true,
+        // occupation: true,
         createdAt: true,
         updatedAt: true,
       },

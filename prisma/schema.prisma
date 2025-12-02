@@ -33,23 +33,24 @@ model User {
   updatedAt     DateTime    @updatedAt @map("updated_at")
 
   // Relations
-  channelMemberships   ChannelMember[]   @relation("ChannelMemberships")
-  channelMessages      ChannelMessage[]  @relation("MessageAuthor")
-  createdChannels      Channel[]         @relation("ChannelCreator")
-  createdDiscordChannels DiscordChannel[] @relation("DiscordChannelCreator")
-  commentLikes         CommentLike[]     @relation("CommentLikes")
-  comments             Comment[]         @relation("CommentAuthor")
-  createdCommunities   Community[]       @relation("CommunityCreator")
-  communityMemberships CommunityMember[] @relation("CommunityMemberships")
-  eventAttendances     EventAttendee[]   @relation("EventAttendees")
-  organizedEvents      Event[]           @relation("EventOrganizer")
-  lessons              Lesson[]
-  pilotSessions        PilotSession[]    @relation("PilotSessions")
-  postLikes            PostLike[]        @relation("PostLikes")
-  postShares           PostShare[]       @relation("PostShares")
-  posts                Post[]            @relation("PostAuthor")
-  savedPosts           SavedPost[]       @relation("SavedPosts")
-  sessionBookings      SessionBooking[]  @relation("SessionBookings")
+  channelMemberships     ChannelMember[]   @relation("ChannelMemberships")
+  channelMessages        ChannelMessage[]  @relation("MessageAuthor")
+  createdChannels        Channel[]         @relation("ChannelCreator")
+  createdDiscordChannels DiscordChannel[]  @relation("DiscordChannelCreator")
+  commentLikes           CommentLike[]     @relation("CommentLikes")
+  comments               Comment[]         @relation("CommentAuthor")
+  createdCommunities     Community[]       @relation("CommunityCreator")
+  communityMemberships   CommunityMember[] @relation("CommunityMemberships")
+  eventAttendances       EventAttendee[]   @relation("EventAttendees")
+  organizedEvents        Event[]           @relation("EventOrganizer")
+  lessons                Lesson[]
+  pilotSessions          PilotSession[]    @relation("PilotSessions")
+  postLikes              PostLike[]        @relation("PostLikes")
+  postShares             PostShare[]       @relation("PostShares")
+  posts                  Post[]            @relation("PostAuthor")
+  savedPosts             SavedPost[]       @relation("SavedPosts")
+  sessionBookings        SessionBooking[]  @relation("SessionBookings")
+  sessions               UserSession[]     @relation("UserSessions")
 
   @@index([email])
   @@map("users")
@@ -416,30 +417,43 @@ model ChannelMessage {
 }
 
 model DiscordChannel {
-  id              String   @id @default(uuid())
-  discordChannelId String  @unique @map("discord_channel_id") @db.VarChar(100)
-  discordGuildId  String   @map("discord_guild_id") @db.VarChar(100)
-  name            String   @db.VarChar(100)
-  type            String?  @db.VarChar(50)
-  topic           String?
-  categoryId      String?  @map("category_id") @db.VarChar(100)
-  userId          String   @map("user_id")
-  category        String?  @db.VarChar(100)
-  communityId     String?  @map("community_id")
-  description     String?
-  emoji           String?  @db.VarChar(20)
-  isPrivate       Boolean  @default(false) @map("is_private")
-  memberLevel     String?  @map("member_level") @db.VarChar(50)
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
-  user            User     @relation("DiscordChannelCreator", fields: [userId], references: [id], onDelete: Cascade)
-  community       Community? @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  id               String     @id @default(uuid())
+  discordChannelId String     @unique @map("discord_channel_id") @db.VarChar(100)
+  discordGuildId   String     @map("discord_guild_id") @db.VarChar(100)
+  name             String     @db.VarChar(100)
+  type             String?    @db.VarChar(50)
+  topic            String?
+  categoryId       String?    @map("category_id") @db.VarChar(100)
+  userId           String     @map("user_id")
+  category         String?    @db.VarChar(100)
+  communityId      String?    @map("community_id")
+  description      String?
+  emoji            String?    @db.VarChar(20)
+  isPrivate        Boolean    @default(false) @map("is_private")
+  memberLevel      String?    @map("member_level") @db.VarChar(50)
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+  user             User       @relation("DiscordChannelCreator", fields: [userId], references: [id], onDelete: Cascade)
+  community        Community? @relation(fields: [communityId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([discordChannelId])
   @@index([discordGuildId])
   @@index([communityId])
   @@map("discord_channels")
+}
+
+model UserSession {
+  id      Int      @id @default(autoincrement())
+  userId  String   @map("user_id")
+  timeing String
+  price   Float
+  date    DateTime
+  status  Boolean  @default(true)
+
+  user User @relation("UserSessions", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_sessions")
 }
 
 enum LoginMethod {
