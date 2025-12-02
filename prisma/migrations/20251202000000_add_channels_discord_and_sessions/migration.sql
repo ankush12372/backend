@@ -4,6 +4,9 @@ CREATE TYPE "ChannelType" AS ENUM ('text', 'voice', 'video', 'announcement');
 -- CreateEnum
 CREATE TYPE "ChannelMemberRole" AS ENUM ('owner', 'moderator', 'member');
 
+-- AlterTable
+ALTER TABLE "users" ADD COLUMN "occupation" VARCHAR(200);
+
 -- CreateTable
 CREATE TABLE "channels" (
     "id" TEXT NOT NULL,
@@ -48,6 +51,28 @@ CREATE TABLE "channel_messages" (
     CONSTRAINT "channel_messages_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateTable
+CREATE TABLE "discord_channels" (
+    "id" TEXT NOT NULL,
+    "discord_channel_id" VARCHAR(100) NOT NULL,
+    "discord_guild_id" VARCHAR(100) NOT NULL,
+    "name" VARCHAR(100) NOT NULL,
+    "type" VARCHAR(50),
+    "topic" TEXT,
+    "category_id" VARCHAR(100),
+    "user_id" TEXT NOT NULL,
+    "category" VARCHAR(100),
+    "community_id" TEXT,
+    "description" TEXT,
+    "emoji" VARCHAR(20),
+    "is_private" BOOLEAN NOT NULL DEFAULT false,
+    "member_level" VARCHAR(50),
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "discord_channels_pkey" PRIMARY KEY ("id")
+);
+
 -- CreateIndex
 CREATE INDEX "channels_community_id_idx" ON "channels"("community_id");
 
@@ -75,6 +100,21 @@ CREATE INDEX "channel_messages_author_id_idx" ON "channel_messages"("author_id")
 -- CreateIndex
 CREATE INDEX "channel_messages_created_at_idx" ON "channel_messages"("created_at");
 
+-- CreateIndex
+CREATE UNIQUE INDEX "discord_channels_discord_channel_id_key" ON "discord_channels"("discord_channel_id");
+
+-- CreateIndex
+CREATE INDEX "discord_channels_user_id_idx" ON "discord_channels"("user_id");
+
+-- CreateIndex
+CREATE INDEX "discord_channels_discord_channel_id_idx" ON "discord_channels"("discord_channel_id");
+
+-- CreateIndex
+CREATE INDEX "discord_channels_discord_guild_id_idx" ON "discord_channels"("discord_guild_id");
+
+-- CreateIndex
+CREATE INDEX "discord_channels_community_id_idx" ON "discord_channels"("community_id");
+
 -- AddForeignKey
 ALTER TABLE "channels" ADD CONSTRAINT "channels_community_id_fkey" FOREIGN KEY ("community_id") REFERENCES "communities"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
@@ -92,3 +132,9 @@ ALTER TABLE "channel_messages" ADD CONSTRAINT "channel_messages_channel_id_fkey"
 
 -- AddForeignKey
 ALTER TABLE "channel_messages" ADD CONSTRAINT "channel_messages_author_id_fkey" FOREIGN KEY ("author_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "discord_channels" ADD CONSTRAINT "discord_channels_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "discord_channels" ADD CONSTRAINT "discord_channels_community_id_fkey" FOREIGN KEY ("community_id") REFERENCES "communities"("id") ON DELETE CASCADE ON UPDATE CASCADE;
