@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../config/database';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
 import ZoomService from "../services/ZoomService";
+import S3Service from '../services/S3Service';
 // Create an event
 export const createEvent = async (req: Request, res: Response) => {
   try {
@@ -69,8 +70,6 @@ export const createEvent = async (req: Request, res: Response) => {
         }
       }
     });
-
-
 
     
     if (!membership) {
@@ -167,6 +166,15 @@ export const createEvent = async (req: Request, res: Response) => {
       );
     }
 
+    let imageUrlFinal = imageUrl;
+    // If an image file was uploaded, use its URL
+    if (req.files && (req.files as any)['imageUrl'] && (req.files as any)['imageUrl'][0]) {
+      const fileUrl = await S3Service.uploadFile((req.files as any)['imageUrl'][0], "events");
+      imageUrlFinal = fileUrl;
+    }
+
+    
+
     // Create event first
     const event = await prisma.event.create({
       data: {
@@ -179,9 +187,9 @@ export const createEvent = async (req: Request, res: Response) => {
         endTime,
         location: location || null,
         planType,
-        imageUrl: imageUrl || null,
+        imageUrl: imageUrlFinal || null,
         price,
-        isOnline: true,
+        isOnline: false,
         categoryId: categoryId || null
       },
       include: {
@@ -195,48 +203,48 @@ export const createEvent = async (req: Request, res: Response) => {
     });
 
     // Create Zoom meeting (outside transaction to avoid timeout)
-    try {
-      const zoomMeeting = await ZoomService.createMeeting(
-        title,
-        startDateTime.toISOString(),
-        durationMinutes
-      );
+    // try {
+    //   const zoomMeeting = await ZoomService.createMeeting(
+    //     title,
+    //     startDateTime.toISOString(),
+    //     durationMinutes
+    //   );
 
-      // Create Zoom meeting record
-      await prisma.zoomMeeting.create({
-        data: {
-          eventId: event.id,
-          meetingId: zoomMeeting.id.toString(),
-          joinUrl: zoomMeeting.join_url,
-          startUrl: zoomMeeting.start_url,
-          password: zoomMeeting.password
-        }
-      });
-    } catch (zoomError: any) {
-      // If Zoom fails, delete the event to maintain consistency
-      await prisma.event.delete({
-        where: { id: event.id }
-      });
+    //   // Create Zoom meeting record
+    //   await prisma.zoomMeeting.create({
+    //     data: {
+    //       eventId: event.id,
+    //       meetingId: zoomMeeting.id.toString(),
+    //       joinUrl: zoomMeeting.join_url,
+    //       startUrl: zoomMeeting.start_url,
+    //       password: zoomMeeting.password
+    //     }
+    //   });
+    // } catch (zoomError: any) {
+    //   // If Zoom fails, delete the event to maintain consistency
+    //   await prisma.event.delete({
+    //     where: { id: event.id }
+    //   });
 
-      // Check if it's a Zoom API error
-      if (zoomError.response?.data) {
-        const zoomApiError = zoomError.response.data;
-        return sendResponse(
-          res,
-          HTTP_STATUS.BAD_REQUEST,
-          `Zoom API Error: ${zoomApiError.message || 'Failed to create Zoom meeting'}`,
-          null,
-          zoomApiError.errors ? JSON.stringify(zoomApiError.errors) : zoomError.message
-        );
-      }
+    //   // Check if it's a Zoom API error
+    //   if (zoomError.response?.data) {
+    //     const zoomApiError = zoomError.response.data;
+    //     return sendResponse(
+    //       res,
+    //       HTTP_STATUS.BAD_REQUEST,
+    //       `Zoom API Error: ${zoomApiError.message || 'Failed to create Zoom meeting'}`,
+    //       null,
+    //       zoomApiError.errors ? JSON.stringify(zoomApiError.errors) : zoomError.message
+    //     );
+    //   }
 
-      throw zoomError; // Re-throw to be caught by outer catch
-    }
+    //   throw zoomError; // Re-throw to be caught by outer catch
+    // }
 
     return sendResponse(
       res,
       HTTP_STATUS.CREATED,
-      "Event and Zoom meeting created successfully",
+      "Event created successfully",
       {
         event
       }
