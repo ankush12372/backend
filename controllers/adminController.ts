@@ -151,6 +151,68 @@ export const getAllUsers = async (req: Request, res: Response) => {
   }
 };
 
+
+// Get all users with pagination and search
+export const getAllUsersForPilot = async (req: Request, res: Response) => {
+  try {
+    const { search, page = '1', limit = '10' } = req.query;
+
+    const pageNum = parseInt(page as string);
+    const limitNum = parseInt(limit as string);
+    const skip = (pageNum - 1) * limitNum;
+
+    const where: any = {};
+
+    if (search) {
+      where.OR = [
+        { fullName: { contains: search as string, mode: 'insensitive' } },
+        { email: { contains: search as string, mode: 'insensitive' } }
+      ];
+    }
+
+    const [users, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        skip,
+        take: limitNum,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          avatarUrl: true
+        }
+      }),
+      prisma.user.count({ where })
+    ]);
+
+    return sendResponse(
+      res,
+      HTTP_STATUS.OK,
+      'Users retrieved successfully',
+      {
+        users,
+        pagination: {
+          total,
+          page: pageNum,
+          limit: limitNum,
+          totalPages: Math.ceil(total / limitNum)
+        }
+      }
+    );
+  } catch (error) {
+    console.error('Error fetching users:', error);
+    return sendResponse(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Unable to fetch users',
+      null,
+      error instanceof Error ? error.message : 'Unknown error'
+    );
+  }
+};
+
+
 // Get all posts with pagination and search
 export const getAllPosts = async (req: Request, res: Response) => {
   try {
