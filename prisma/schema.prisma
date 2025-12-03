@@ -450,7 +450,8 @@ model UserSession {
   price   Float
   date    DateTime
   status  Boolean  @default(true)
-
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
   user User @relation("UserSessions", fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_sessions")

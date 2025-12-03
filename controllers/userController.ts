@@ -13,18 +13,12 @@ export const updateProfile = async (req: Request, res: Response) => {
     }
 
     const userId = String(req.user.id);
-
     // Support multiple body formats
-    const updateData = req.body.updateData || req.body.updatedData || req.body;
+    const updateData = req.body.updateData ?? req.body.updatedData ?? req.body;
 
     if (!updateData || typeof updateData !== "object") {
-      return sendResponse(
-        res,
-        HTTP_STATUS.BAD_REQUEST,
-        "Invalid request format. Expected JSON object."
-      );
+      return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Invalid request format. Expected JSON object.");
     }
-
     // Allowed fields only
     const allowedFields = [
       "fullName",
@@ -40,35 +34,20 @@ export const updateProfile = async (req: Request, res: Response) => {
       "occupation",
       "time"
     ];
-    
 
     const filteredUpdateData: Record<string, any> = {};
-
     for (const field of allowedFields) {
       if (field in updateData) {
         filteredUpdateData[field] = updateData[field];
       }
     }
-
-    // Validate avatar and banner if provided
-    if (!filteredUpdateData.avatarUrl && !filteredUpdateData.bannerUrl) {
-      // Not an error — user may update only text fields
-    }
-
-    // Password update (optional)
+    //for password api
     if (updateData.password) {
       if (!updateData.oldPassword) {
-        return sendResponse(
-          res,
-          HTTP_STATUS.BAD_REQUEST,
-          "Old password is required to set a new password."
-        );
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Old password is required to set a new password.");
       }
 
-      const existingUser = await prisma.user.findUnique({
-        where: { id: userId as any }
-      });
-
+      const existingUser = await prisma.user.findUnique({ where: { id: userId } });
       if (!existingUser) {
         return sendResponse(res, HTTP_STATUS.NOT_FOUND, "User not found");
       }
@@ -82,30 +61,62 @@ export const updateProfile = async (req: Request, res: Response) => {
       filteredUpdateData.password = await bcrypt.hash(updateData.password, salt);
     }
 
-    // Detect role change to pilot
     const isBecomingPilot = updateData.role === "pilot";
     let shouldJoinDefaultCommunity = false;
-
     if (isBecomingPilot) {
-      const currentUser = await prisma.user.findUnique({ where: { id: userId as any } });
-
+      const currentUser = await prisma.user.findUnique({ where: { id: userId } });
       if (currentUser && currentUser.role !== "pilot") {
         shouldJoinDefaultCommunity = true;
       }
     }
 
-    // Auto mark profile as completed if required fields exist
     const hasBioText = (filteredUpdateData.bioText ?? "").trim() !== "";
     const hasInterests = Array.isArray(filteredUpdateData.interests) && filteredUpdateData.interests.length > 0;
     const hasSkills = Array.isArray(filteredUpdateData.skills) && filteredUpdateData.skills.length > 0;
-
     if (hasBioText && hasInterests && hasSkills) {
       filteredUpdateData.bioCompleted = true;
     }
+    //for sessions 
+    const sessionsInput = Array.isArray(updateData.sessions) ? updateData.sessions : [];
+    const sessionCreates: { timeing: string; price: number; date: Date; status?: boolean }[] = [];
 
+    for (const s of sessionsInput) {
+      if (!s || typeof s !== "object") {
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Each session must be an object.");
+      }
+
+      const { timeing, price, date } = s as any;
+
+      if (typeof timeing !== "string" || timeing.trim() === "") {
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Session timeing is required and must be a string.");
+      }
+
+      const parsedPrice = Number(price);
+      if (Number.isNaN(parsedPrice)) {
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Session price must be a number.");
+      }
+      const parsedDate = new Date(date);
+      if (isNaN(parsedDate.getTime())) {
+        return sendResponse(res, HTTP_STATUS.BAD_REQUEST, "Session date is invalid. Use ISO format (YYYY-MM-DD).");
+      }
+
+      sessionCreates.push({
+        timeing: timeing.trim(),
+        price: parsedPrice,
+        date: parsedDate,
+        status: true,
+      });
+    }
+    const prismaUpdateData: any = { ...filteredUpdateData };
+    if (sessionCreates.length > 0) {
+
+      prismaUpdateData.sessions = { create: sessionCreates };
+    }
+
+    // Perform update 
     const updatedUser = await prisma.user.update({
-      where: { id: userId as any },
-      data: filteredUpdateData,
+      where: { id: userId },
+      data: prismaUpdateData,
       select: {
         id: true,
         fullName: true,
@@ -122,15 +133,17 @@ export const updateProfile = async (req: Request, res: Response) => {
         role: true,
         location: true,
         occupation: true,
+        sessions: {
+          orderBy: { createdAt: "desc" },
+          take: sessionCreates.length > 0 ? sessionCreates.length : 0,
+          select: { id: true, timeing: true, date: true, price: true, status: true }
+        }
       },
     });
 
-    // Auto join default community if user became a pilot
+    // Auto join default community 
     if (shouldJoinDefaultCommunity) {
-      const defaultCommunity = await prisma.community.findFirst({
-        where: { isDefaultCommunity: true }
-      });
-
+      const defaultCommunity = await prisma.community.findFirst({ where: { isDefaultCommunity: true } });
       if (defaultCommunity) {
         const existingMember = await prisma.communityMember.findUnique({
           where: {
@@ -158,12 +171,7 @@ export const updateProfile = async (req: Request, res: Response) => {
       }
     }
 
-    return sendResponse(
-      res,
-      HTTP_STATUS.OK,
-      "Profile updated successfully",
-      updatedUser
-    );
+    return sendResponse(res, HTTP_STATUS.OK, "Profile updated successfully", updatedUser);
 
   } catch (error) {
     console.error("Error updating profile:", error);

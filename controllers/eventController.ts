@@ -364,12 +364,10 @@ export const getCommunityEvents = async (req: Request, res: Response) => {
     );
   }
 };
-
 // Get single event by ID
 export const getEventById = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-
     const event = await prisma.event.findUnique({
       where: { id },
       include: {
@@ -440,7 +438,6 @@ export const getEventById = async (req: Request, res: Response) => {
     );
   }
 };
-
 // Update event
 export const updateEvent = async (req: Request, res: Response) => {
   try {

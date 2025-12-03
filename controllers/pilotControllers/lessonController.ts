@@ -93,15 +93,12 @@ export const getLessonById = async (req: Request, res: Response) => {
     try {
         const userId = req.user?.id;
         const { id } = req.params;
-
         if (!userId) {
             return sendResponse(res, HTTP_STATUS.UNAUTHORIZED, 'User not authorized');
         }
-
         if (!id) {
             return sendResponse(res, HTTP_STATUS.BAD_REQUEST, 'Lesson ID is required');
         }
-
         const lesson = await prisma.lesson.findFirst({
             where: {
                 id,
@@ -111,11 +108,9 @@ export const getLessonById = async (req: Request, res: Response) => {
                 modules: true,
             },
         });
-
         if (!lesson) {
             return sendResponse(res, HTTP_STATUS.NOT_FOUND, 'Lesson not found');
         }
-
         return sendResponse(res, HTTP_STATUS.OK, 'Lesson details fetched successfully', lesson);
     } catch (error) {
         console.error('Error fetching lesson by ID:', error);
