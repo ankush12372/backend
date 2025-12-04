@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { PrismaClient } from '../node_modules/@prisma/client';
+import { PrismaClient } from '@prisma/client';
 import { sendResponse, HTTP_STATUS } from '../utils/response';
 import { pusherService } from '../services/pusherService';
 import discordService from '../services/discordService';
