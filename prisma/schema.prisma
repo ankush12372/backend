@@ -51,6 +51,7 @@ model User {
   savedPosts             SavedPost[]       @relation("SavedPosts")
   sessionBookings        SessionBooking[]  @relation("SessionBookings")
   sessions               UserSession[]     @relation("UserSessions")
+  userLevels             UserLevel[]       @relation("UserLevels")
 
   @@index([email])
   @@map("users")
@@ -330,31 +331,33 @@ model SessionBooking {
 
 model Lesson {
   id          String         @id @default(uuid())
-  userId      String?
+  userId      String?        @map("user_id")
   title       String?
   description String?
-  thumbNail   String?
-  introVideo  String?
+  thumbNail   String?        @map("thumb_nail")
+  introVideo  String?        @map("intro_video")
   status      LessonStatus   @default(notpublish)
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
   modules     LessonModule[]
   user        User?          @relation(fields: [userId], references: [id])
 
+  @@index([userId])
   @@map("lessons")
 }
 
 model LessonModule {
   id           String   @id @default(uuid())
   moduleNumber String?
-  lessonId     String
+  lessonId     String?  @map("lesson_id")
   description  String?
   fileType     String?
   url          String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-  lesson       Lesson   @relation(fields: [lessonId], references: [id])
+  lesson       Lesson?  @relation(fields: [lessonId], references: [id])
 
+  @@index([lessonId])
   @@map("lesson_modules")
 }
 
@@ -444,17 +447,35 @@ model DiscordChannel {
 }
 
 model UserSession {
-  id      Int      @id @default(autoincrement())
-  userId  String   @map("user_id")
-  timeing String
-  price   Float
-  date    DateTime
-  status  Boolean  @default(true)
-  createdAt        DateTime   @default(now()) @map("created_at")
-  updatedAt        DateTime   @updatedAt @map("updated_at")
-  user User @relation("UserSessions", fields: [userId], references: [id], onDelete: Cascade)
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id")
+  timeing   String
+  price     Float
+  date      DateTime
+  status    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user      User     @relation("UserSessions", fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_sessions")
+}
+
+model UserLevel {
+  id             String   @id @default(uuid())
+  userId         String   @unique @map("user_id")
+  level          Level    @default(Bronze)
+  communityCount Int      @default(0) @map("community_count")
+  eventCount     Int      @default(0) @map("event_count")
+  postCount      Int      @default(0) @map("post_count")
+  lessonCount    Int      @default(0) @map("lesson_count")
+  likeCount      Int      @default(0) @map("like_count")
+  commentCount   Int      @default(0) @map("comment_count")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation("UserLevels", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_levels")
 }
 
 enum LoginMethod {
@@ -530,4 +551,14 @@ enum ChannelMemberRole {
   owner
   moderator
   member
+}
+
+enum Level {
+  Ace
+  Crown
+  Diamond
+  Platinum
+  Gold
+  Silver
+  Bronze
 }

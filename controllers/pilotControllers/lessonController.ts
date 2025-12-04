@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../../config/database';
 import { sendResponse, HTTP_STATUS } from '../../utils/response';
-import S3Service from "../../services/S3Service";
+
 
 export const createLesson = async (req: Request, res: Response) => {
     try {

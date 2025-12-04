@@ -18,12 +18,13 @@ export const createUploadUrl = async (req: Request, res: Response) => {
         // Check if 
         const hasBanner = files.bannerUrl && files.bannerUrl.length > 0;
         const hasAvatar = files.avatarUrl && files.avatarUrl.length > 0;
+        const commonFile = files.file && files.file.length > 0;
 
-        if (!hasBanner && !hasAvatar) {
+        if (!hasBanner && !hasAvatar && !commonFile) {
             return sendResponse(
                 res,
                 HTTP_STATUS.BAD_REQUEST,
-                "Invalid request. Allowed upload fields: bannerUrl or avatarUrl"
+                "Invalid request. Allowed upload fields: bannerUrl or avatarUrl or file fields"
             );
         }
         let folder = "";
@@ -35,13 +36,16 @@ export const createUploadUrl = async (req: Request, res: Response) => {
         } else if (hasAvatar) {
             folder = "avatar";
             file = files.avatarUrl[0];
+        } else if (commonFile) {
+            folder = "lesson";
+            file = files.file[0];
         }
 
         if (!file) {
             return sendResponse(
                 res,
                 HTTP_STATUS.BAD_REQUEST,
-                "File not found. Upload using field name: bannerUrl or avatarUrl"
+                "File not found. Upload using field name: bannerUrl or avatarUrl or file fields"
             );
         }
 

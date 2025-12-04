@@ -195,10 +195,16 @@ export const signup = async (req: Request, res: Response) => {
         ...(userData.bioText && { bioText: userData.bioText }),
         ...(userData.interests && { interests: userData.interests }),
         ...(userData.skills && { skills: userData.skills }),
-        bioCompleted: userData.bioCompleted || false
+        bioCompleted: userData.bioCompleted || false,
+      }
+    });
+    //  Create default Bronze level
+    await prisma.userLevel.create({
+      data: {
+        userId: user.id,
+        level: "Bronze",
       },
     });
-
     // Auto-join default community if user is pilot
     if (user.role === 'pilot') {
       const defaultCommunity = await prisma.community.findFirst({
@@ -917,7 +923,7 @@ export const me = async (req: Request, res: Response) => {
         fullName: true,
         avatarUrl: true,
         loginMethod: true,
-        bannerUrl:true,
+        bannerUrl: true,
         bioText: true,
         interests: true,
         skills: true,
@@ -928,6 +934,8 @@ export const me = async (req: Request, res: Response) => {
         // occupation: true,
         createdAt: true,
         updatedAt: true,
+        userLevels: true
+
       },
     });
 
