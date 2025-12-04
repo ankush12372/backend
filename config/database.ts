@@ -1,4 +1,4 @@
-import { PrismaClient } from '../prisma/generated/prisma';
+import { PrismaClient } from '../node_modules/@prisma/client';
 import dotenv from 'dotenv';
 
 dotenv.config();
