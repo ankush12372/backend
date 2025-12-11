@@ -127,6 +127,7 @@ model CommunityMember {
 
 model Post {
   id           String             @id @default(uuid())
+  title        String             @default("") @db.VarChar(200)
   content      String
   communityId  String             @map("community_id")
   authorId     String             @map("author_id")

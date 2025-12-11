@@ -15,7 +15,7 @@ export const createPost = async (req: Request, res: Response) => {
       );
     }
 
-    const { content, communityId, categoryId, type, subCategory, videoUrl } = req.body;
+    const { content, communityId, categoryId, type, subCategory, videoUrl, title } = req.body;
 
     if (!content || !communityId) {
       return sendResponse(
@@ -55,6 +55,7 @@ export const createPost = async (req: Request, res: Response) => {
     const post = await prisma.post.create({
       data: {
         content,
+        title,
         communityId,
         categoryId: categoryId || null,
         authorId: req.user.id,
